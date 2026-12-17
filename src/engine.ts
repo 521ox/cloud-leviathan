@@ -15,6 +15,7 @@ import { performancePanel } from './performance'
 import { Soundscape } from './audio'
 import type { CombatCue } from './feedback'
 import { autosave, loadCampaign } from './autosave'
+import { advanceFrame } from './runtime'
 
 // Measure the full game, including uploads, combat, animation and all passes.
 // Resist single-frame stalls and leave the HUD and canvas DPR at native scale.
@@ -45,7 +46,7 @@ export async function boot(canvas:HTMLCanvasElement){
   const restored=study?undefined:loadCampaign()
   const sim=new Voyage(Physics.create(),restored),game:GameView=sim
   if(study)sim.inspect()
-  let preview=!study
+  let preview=!study,previewTime=0
   const plot=new Plotter(game,camera)
   const rig=new CameraRig(game,camera)
   const pilot=new Controls(game,sim,rig,canvas,plot)
@@ -59,7 +60,7 @@ export async function boot(canvas:HTMLCanvasElement){
     width=canvas.clientWidth;height=canvas.clientHeight
     renderer.setPixelRatio(Math.min(window.devicePixelRatio,1.5))
     renderer.setSize(width,height,false);plot.resize(width,height)
-    rig.view(.05,width,height,preview)
+    rig.view(.05,width,height,preview,previewTime)
   }
   resize();hud({progress:20,status:'准备光照与渲染管线'})
   const tier:Tier=location.hash==='#eco'?'low':backend==='WebGPU'?'high':'medium'
@@ -106,15 +107,17 @@ export async function boot(canvas:HTMLCanvasElement){
   function render(dt:number){
     renderer.info.reset()
     dirty=false
-    if(!preview)pilot.tick(dt)
-    rig.view(dt,width,height,preview)
+    const reduced=rig.motion.matches
+    previewTime=advanceFrame(pilot,preview,reduced,previewTime,dt)
+    const environmentTime=previewTime+game.run.clock
+    rig.view(dt,width,height,preview,previewTime)
     sound.update(game,camera,dt)
-    stream.update(game,dt,rig.near)
+    stream.update(game,dt,rig.near,environmentTime,preview&&reduced)
     contact.update(game.inHold?stream.hold!.scene:scene,game)
     if(game.inHold)cinema.draw(stream.hold!.scene,0,0)
     else {
       effects.update(game,stream.kit)
-      if(sky.update(game.run.clock,camera,game.region.storm,game.region.poison))sound.thunder()
+      if(sky.update(environmentTime,camera,game.region.storm,game.region.poison)&&!preview)sound.thunder()
       cinema.draw(scene,game.region.storm,game.region.poison,game.region.active.get('iris')?.pos)
     }
   }
@@ -153,6 +156,9 @@ export async function boot(canvas:HTMLCanvasElement){
     observer.observe(canvas)
     if(!preview)pilot.connect()
     hud({status:'',progress:100,launch:preview?launch:undefined,stats:snapshot(game),pilot,tier,backend,muted,toggleSound})
+    // Let the title paint before submitting the four distant-ship pipelines.
+    // Keep them together so an immediate launch doesn't race a serial queue.
+    if(preview)requestAnimationFrame(()=>requestAnimationFrame(()=>{if(!dead)stream.prepareGun(game)}))
   }
   return ()=>{
     dead=true;clearInterval(interval);cancelAnimationFrame(raf);observer.disconnect();pilot.dispose();meter.dispose()

@@ -66,10 +66,10 @@ export class Wisps {
     this.mesh.name='deck_wind'; this.mesh.frustumCulled=false; this.mesh.visible=false
   }
 
-  update(v:GameView,dt:number) {
+  update(v:GameView,dt:number,t:number) {
     this.mesh.visible=!v.inHold
     if(v.inHold)return
-    const t=v.run.clock, speed=Math.abs(v.run.home.speed), weather=Math.max(v.region.storm,v.region.poison)
+    const speed=Math.abs(v.run.home.speed), weather=Math.max(v.region.storm,v.region.poison)
     this.travel+=dt*(5.4+speed*.93+weather*5.5+1.2*sin(.81*t))
     this.hero.value.copy(v.physics.worldFoot); this.hero.value.y+=.96
     this.shadow.value.setRGB(.46-.25*weather,.62-.27*v.region.storm,.77-.29*v.region.poison-.18*v.region.storm)

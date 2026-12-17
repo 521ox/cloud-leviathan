@@ -4,6 +4,7 @@ import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js'
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 import { ShipView } from './fleet'
 import { Captain } from './captain'
+import { warmHatch } from './runtime'
 import type { Cinema } from './cinema'
 import type { Soundscape } from './audio'
 import { Hold } from './hold'
@@ -129,6 +130,10 @@ export class Stream {
     model.prepared=false
     this.cinema.prepareExterior(root).then(()=>{model.prepared=true},error=>{this.bank.error=error})
   }
+  prepareGun(game:GameView){
+    const home=this.actors.get(homeId)
+    if(home&&this.tier!=='low'&&game.target)this.prepare(home.creature,home.view.distantPrograms())
+  }
   private starfall(game:GameView){
     const site=game.region.active.get('iris')
     const visiting=game.physics.bound==='iris'||game.physics.flying&&game.rope?.to.id==='iris'
@@ -246,7 +251,9 @@ export class Stream {
   }
   private refreshChunks(game:GameView,near:boolean){
     const indoors=game.inHold
-    this.hatchWarm=indoors||game.indoorRequest||(game.mode==='walk'&&(game.aboard||game.raid!==null)&&game.physics.foot.length()<(this.hatchWarm?12:7))
+    // Wait for the close deck to bind before competing for bandwidth at spawn.
+    const deckReady=this.tier!=='high'||this.captainKit?.name==='fortress-lod0'
+    this.hatchWarm=warmHatch(game,deckReady,this.hatchWarm)
     if(this.hatchWarm||this.preparing){
       const core=this.bank.want('core',this.tier==='high'?0:1)
       if(!this.hold&&core.result){
@@ -261,7 +268,7 @@ export class Stream {
     this.reportReady(!!this.hold&&!this.preparing,this.actors.has(homeId)&&this.rocks.size>0)
     this.bank.release(indoors&&!game.transition)
   }
-  update(game:GameView,dt:number,near:boolean){
+  update(game:GameView,dt:number,near:boolean,environmentTime:number,still:boolean){
     if(this.bank.error)throw this.bank.error
     this.outside.visible=!game.inHold
     this.refresh-=dt
@@ -275,7 +282,7 @@ export class Stream {
       this.refreshChunks(game,near);this.refresh=.3
     }
     if(game.inHold){this.hold!.update(game.holdClock,dt,game.run.faults[0]/100,game.task,game.progress,game.station,game.raid?.remaining);return}
-    for(const a of this.actors.values())a.view.update(game,dt)
+    for(const a of this.actors.values())a.view.update(game,still?0:dt,environmentTime)
     // The scope looks past our own horns and towers, even when firing astern.
     const home=this.actors.get(homeId)
     if(home)home.view.root.visible=game.mode!=='gun'

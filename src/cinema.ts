@@ -125,6 +125,9 @@ export class Cinema {
 
     this.pipeline = new RenderPipeline(renderer)
     this.beauty = pass(exterior, camera, { samples: high ? renderer.samples : 0 })
+    // r187 includes color space in WebGPU pipeline keys. Label the linear HDR
+    // pass like compileAsync's framebuffer so it reuses the prepared pipelines.
+    this.beauty.renderTarget.texture.colorSpace=LinearSRGBColorSpace
     const color = this.beauty.getTextureNode('output')
     // FXAANode declares a vec4 output in Three, but the r187 addon types erase it.
     let rgb = low ? color.rgb : (fxaa(color) as unknown as Node<'vec4'>).rgb
