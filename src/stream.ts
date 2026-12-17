@@ -7,7 +7,7 @@ import { Captain } from './captain'
 import type { Cinema } from './cinema'
 import type { Soundscape } from './audio'
 import { Hold } from './hold'
-import { type Island, type Tier, type Voyage } from './voyage'
+import type { IslandView, Tier, GameView } from './sim/view'
 import { cacheSite, homeId, type Size } from './space'
 
 type Domain = 'leviathan' | 'fortress' | 'islands' | 'core' | 'starfall'
@@ -80,7 +80,7 @@ class Islands {
   readonly model:Model
   readonly ids:string
   readonly members:Set<string>
-  constructor(items:Island[], model:Model, size:Size) {
+  constructor(items:IslandView[], model:Model, size:Size) {
     this.model=model;this.members=new Set(items.map(o=>o.id));this.ids=[...this.members].join(',')
     const source=model.result!.scene
     source.updateMatrixWorld(true)
@@ -114,7 +114,8 @@ export class Stream {
   private prevBound=''
   hold?:Hold
   private refresh=0
-  constructor(renderer:WebGPURenderer,scene:Scene,tier:Tier,private readonly cinema:Cinema,private readonly sound:Soundscape){
+  constructor(renderer:WebGPURenderer,scene:Scene,tier:Tier,private readonly cinema:Cinema,private readonly sound:Soundscape,
+    private readonly reportReady:(indoor:boolean,outdoor:boolean)=>void){
     this.bank=new Shelf(renderer,tier);this.outside=scene;this.tier=tier
   }
   async initial(study:boolean){
@@ -126,16 +127,16 @@ export class Stream {
     model.prepared=false
     this.cinema.prepareExterior(root).then(()=>{model.prepared=true},error=>{this.bank.error=error})
   }
-  private starfall(game:Voyage){
-    const site=game.active.get('iris')
+  private starfall(game:GameView){
+    const site=game.region.active.get('iris')
     const visiting=game.physics.bound==='iris'||game.physics.flying&&game.rope?.to.id==='iris'
-    const d=site?.pos.distanceTo(game.home.pos)??Infinity
+    const d=site?.pos.distanceTo(game.run.home.pos)??Infinity
     if(!site||(!visiting&&d>240)){
       this.shrine?.result?.scene.removeFromParent();this.shrine=undefined;return
     }
     // Stream the unique landmark on approach; the common distant island impostor
     // stays in the chunk until a complete mesh and its baked maps are resident.
-    if(!visiting&&!this.shrine&&d>100&&game.home.speed<.1)return
+    if(!visiting&&!this.shrine&&d>100&&game.run.home.speed<.1)return
     const lod=visiting?this.shrineDetail:d<(this.shrine?.name==='starfall-lod1'?92:78)?1:2
     const desired=this.bank.want('starfall',lod)
     if(desired.result&&desired!==this.shrine){
@@ -143,7 +144,7 @@ export class Stream {
       if(desired.prepared===undefined){
         root.position.copy(site.pos);root.quaternion.setFromRotationMatrix(site.matrix)
         root.traverse(o=>{if(o instanceof Mesh){o.castShadow=o.receiveShadow=lod<2}})
-        desired.prepared=game.study||this.tier!=='high'
+        desired.prepared=game.ui.study||this.tier!=='high'
         if(!desired.prepared)this.prepare(desired,root)
       }
       if(desired.prepared){
@@ -153,13 +154,13 @@ export class Stream {
     }
     if(this.shrine)this.bank.used.add(this.shrine)
   }
-  private terrain(game:Voyage){
-    const sets=new Map<string,Island[]>()
+  private terrain(game:GameView){
+    const sets=new Map<string,IslandView[]>()
     const far=this.bank.want('islands',2)
     this.starfall(game)
-    for(const island of game.active.values()){
+    for(const island of game.region.active.values()){
       if(island.id==='iris'&&this.shrine)continue
-      const d=game.home.pos.distanceTo(island.pos)
+      const d=game.run.home.pos.distanceTo(island.pos)
       let lod=2
       if(island.id==='iris')lod=2
       else if(game.physics.bound===island.id||game.physics.flying&&game.rope?.to===island)lod=this.tier==='low'?1:0
@@ -180,10 +181,10 @@ export class Stream {
       this.outside.add(cluster.nodes);this.rocks.set(key,cluster)
     }
   }
-  private fleet(game:Voyage,near:boolean){
-    const {home,physics}=game
+  private fleet(game:GameView,near:boolean){
+    const {run:{home},physics}=game
     const high=this.tier==='high'
-    for(const s of game.ships){
+    for(const s of game.run.ships){
       const distance=s.pos.distanceTo(home.pos), isHome=s===home
       const rider=physics.bound===s.id||game.rope?.to===s
       const old=this.actors.get(s.id)
@@ -197,7 +198,7 @@ export class Stream {
       const range=high?(nearEnemy?360:325):(nearEnemy?188:166)
       const remote=rider||distance<range?1:2
       const bodyLevel=isHome?(old&&zoomed&&high?0:1):remote
-      const deckLevel=isHome?(old&&(zoomed||game.mode==='walk'&&!game.study)&&high?0:1):rider&&high?0:remote
+      const deckLevel=isHome?(old&&(zoomed||game.mode==='walk'&&!game.ui.study)&&high?0:1):rider&&high?0:remote
       const creature=this.bank.want('leviathan',bodyLevel),kit=this.bank.want('fortress',deckLevel)
       if(old?.kit===kit&&old.creature===creature)continue
       if(!creature.result||!kit.result){
@@ -241,7 +242,7 @@ export class Stream {
   private unloadHold(){
     if(this.hold){this.cinema.releaseInterior();this.hold.dispose();this.hold=undefined}
   }
-  private refreshChunks(game:Voyage,near:boolean){
+  private refreshChunks(game:GameView,near:boolean){
     const indoors=game.inHold
     this.hatchWarm=indoors||game.indoorRequest||(game.mode==='walk'&&game.aboard&&game.physics.foot.length()<(this.hatchWarm?12:7))
     if(this.hatchWarm||this.preparing){
@@ -251,15 +252,14 @@ export class Stream {
         this.preparing=true
         this.cinema.prepareInterior(this.hold.scene).then(()=>{this.preparing=false},error=>{this.bank.error=error})
       }
-      game.indoorReady=!!this.hold&&!this.preparing
-    }else {this.unloadHold();game.indoorReady=false}
+    }else this.unloadHold()
     if(!indoors||game.transition){
       this.fleet(game,near);this.terrain(game)
     }else this.unloadOutdoor()
-    game.outdoorReady=this.actors.has(homeId)&&this.rocks.size>0
+    this.reportReady(!!this.hold&&!this.preparing,this.actors.has(homeId)&&this.rocks.size>0)
     this.bank.release(indoors&&!game.transition)
   }
-  update(game:Voyage,dt:number,near:boolean){
+  update(game:GameView,dt:number,near:boolean){
     if(this.bank.error)throw this.bank.error
     this.outside.visible=!game.inHold
     this.refresh-=dt
@@ -271,11 +271,11 @@ export class Stream {
     if(refresh){
       this.refreshChunks(game,near);this.refresh=.3
     }
-    if(game.inHold){this.hold!.update(game.holdClock,dt,game.faults[0]/100,game.task,game.progress,game.station);return}
+    if(game.inHold){this.hold!.update(game.holdClock,dt,game.run.faults[0]/100,game.task,game.progress,game.station);return}
     for(const a of this.actors.values())a.view.update(game,dt)
     if(this.treasure){
       const site=game.physics.flying?game.rope!.to:game.world
-      this.treasure.visible=!game.study&&site.id!==homeId
+      this.treasure.visible=!game.ui.study&&site.id!==homeId
       if(this.treasure.visible){
         this.treasure.position.set(cacheSite.x,.04,cacheSite.z).applyMatrix4(site.matrix)
         this.treasure.quaternion.setFromRotationMatrix(site.matrix)

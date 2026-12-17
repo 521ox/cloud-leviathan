@@ -1,7 +1,7 @@
 import {
   ACESFilmicToneMapping, DataTexture, DataUtils, DirectionalLight, EquirectangularReflectionMapping,
   HalfFloatType, HemisphereLight, LinearFilter, LinearSRGBColorSpace, MathUtils, Matrix4, PCFShadowMap,
-  PMREMGenerator, RenderPipeline, RGBAFormat, Vector3,
+  PMREMGenerator, RenderPipeline, RGBAFormat, Vector3, type Vector3Like,
   type Object3D, type PerspectiveCamera, type Scene, type WebGPURenderer, type Node,
 } from 'three/webgpu'
 import { cameraPosition, fog, mix, pass, positionWorld, screenUV, uniform, vec3, vec4 } from 'three/tsl'
@@ -176,7 +176,7 @@ export class Cinema {
     return this.compiling=this.compiling.then(()=>this.renderer.compileAsync(scene,view))
   }
 
-  draw(scene: Scene, storm: number, poison: number, shrine?: Vector3): void {
+  draw(scene: Scene, storm: number, poison: number, shrine?: Vector3Like): void {
     // Warm reflected light off the pale terrace, including while approaching on foot.
     const terrace = shrine ? 1-MathUtils.smoothstep(this.camera.position.distanceTo(shrine), 42, 78) : 0
     this.occlusion.scale.value = scene===this.exterior?2.1-.75*terrace:1.45

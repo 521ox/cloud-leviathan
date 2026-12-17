@@ -1,7 +1,8 @@
 import { useEffect, useRef, type PointerEvent } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Crest, Icon } from './artwork'
-import { aims, catalogue, parts, stations, type Command } from './voyage'
+import { aims, catalogue, parts, stations } from './data/modules'
+import type { Command } from './sim/voyage'
 import { gunLabel, hud, repairBar, speedReadout, useHud, type Info, type Pilot } from './hud'
 import './style.css'
 

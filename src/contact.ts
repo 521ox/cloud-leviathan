@@ -1,6 +1,6 @@
 import { CanvasTexture, InstancedMesh, Matrix4, MeshBasicMaterial, PlaneGeometry, type Scene } from 'three/webgpu'
 import { slots } from './space'
-import type { Voyage } from './voyage'
+import type { GameView } from './sim/view'
 
 // Sub-pixel contacts disappear from half-resolution depth. A short-range soft
 // occlusion footprint remains under the boots, machinery beds and pipe collars.
@@ -26,7 +26,7 @@ export class Contact {
     this.m.makeScale(w,1,d).setPosition(x,y,z).premultiply(frame)
     this.decals.setMatrixAt(this.count++,this.m)
   }
-  update(scene:Scene,g:Voyage){
+  update(scene:Scene,g:GameView){
     if(this.decals.parent!==scene)scene.add(this.decals)
     this.count=0
     if(g.inHold){
@@ -38,8 +38,8 @@ export class Contact {
         this.press(frame,side*6,4.05,9,4.8,4)
       }
     }else{
-      for(const ship of g.ships){
-        if(ship.pos.distanceTo(g.home.pos)>350)continue
+      for(const ship of g.run.ships){
+        if(ship.pos.distanceTo(g.run.home.pos)>350)continue
         ship.loadout.forEach((part,i)=>{
           if(!part)return
           const slot=slots[i]
@@ -49,7 +49,7 @@ export class Contact {
         this.press(ship.matrix,0,.034,17,9,8)
         this.press(ship.matrix,0,.035,0,4.25,4.2)
       }
-      if(!g.physics.flying&&!g.study){
+      if(!g.physics.flying&&!g.ui.study){
         const f=g.world,b=g.physics.foot
         if(b.y<1){
           const y=f.space==='deck'?.046:.11

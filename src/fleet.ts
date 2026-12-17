@@ -2,8 +2,10 @@ import * as T from 'three/webgpu'
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js'
 import { clone } from 'three/addons/utils/SkeletonUtils.js'
 import { positionLocal, uniform, vec3 } from 'three/tsl'
-import { flightSeconds, homeId, socket } from './space.ts'
-import { angleDelta, type Vessel, type Voyage, type Tier } from './voyage.ts'
+import { angleDelta, homeId, socket } from './space.ts'
+import { flightSeconds, type Salvo, type Defense } from './data/weapons.ts'
+import { weapon } from './data/modules.ts'
+import type { GameView, VesselView, Tier } from './sim/view.ts'
 import { Mist } from './fleet/mist.ts'
 import { Wisps } from './fleet/wisps.ts'
 export { Effects } from './fleet/effects.ts'
@@ -61,11 +63,11 @@ function release(palette:Palette) {
   palette.clear()
 }
 
-type Gun={slot:number; mount:T.Object3D; yaw:T.Object3D; barrel:T.Object3D; aa:boolean}
+type Gun={slot:number; mount:T.Object3D; yaw:T.Object3D; barrel:T.Object3D; gun:Salvo|Defense}
 
 export class ShipView {
   readonly root=new T.Group()
-  private readonly ship:Vessel
+  private readonly ship:VesselView
   private creature:T.Group
   private fortress:T.Group
   private readonly body:T.Object3D
@@ -99,7 +101,7 @@ export class ShipView {
   private heading:number
   private nextRoar:number
 
-  constructor(ship:Vessel, creature:GLTF, fortress:GLTF, tier:Tier,private readonly onRoar:(position:T.Vector3)=>void) {
+  constructor(ship:VesselView, creature:GLTF, fortress:GLTF, tier:Tier,private readonly onRoar:(position:T.Vector3)=>void) {
     this.ship=ship; this.creature=creature.scene; this.fortress=fortress.scene; this.enemy=ship.id!==homeId
     this.shadows=tier==='high'||(!this.enemy&&tier==='medium')
     this.heading=ship.heading; this.nextRoar=this.enemy?11+ship.id.charCodeAt(2)%8:6
@@ -204,17 +206,18 @@ export class ShipView {
         const outlets=part==='forge'?[[0,4.28,.34]]:[[-.56,5.88,.38],[.56,4.96,.38]]
         for(const p of outlets)this.stacks.push(new T.Vector3(...p).applyMatrix4(mount.matrix))
       }
-      if(part==='cannon'||part==='flak') {
-        const aa=part==='flak', key=aa?'flak':'turret'
+      const gun=weapon(part)
+      if(gun) {
+        const aa=gun.kind==='defense', key=aa?'flak':'turret'
         this.hasFlak||=aa
-        this.guns.push({slot:i,mount,aa,yaw:mount.getObjectByName(key+'_base')!,barrel:mount.getObjectByName(key+'_barrel')!})
+        this.guns.push({slot:i,mount,gun,yaw:mount.getObjectByName(key+'_base')!,barrel:mount.getObjectByName(key+'_barrel')!})
       }
     })
     this.finish(this.fittings,this.kitPaint)
   }
 
-  update(voyage:Voyage,delta:number):void {
-    const s=this.ship, t=voyage.clock, speed=abs(s.speed), dt=voyage.stopped?0:delta
+  update(voyage:GameView,delta:number):void {
+    const s=this.ship, t=voyage.run.clock, speed=abs(s.speed), dt=voyage.stopped?0:delta
     this.root.matrix.copy(s.matrix); this.root.matrixWorldNeedsUpdate=true
     if(s.revision!==this.revision)this.refit()
     this.walk.setEffectiveTimeScale(.19+speed*.099).setEffectiveWeight(.13+.87*Math.min(speed/6,1))
@@ -235,17 +238,18 @@ export class ShipView {
     this.wheel.rotation.z-=turn*3.6
     for(const rotor of this.rotors)rotor.rotation.z+=dt*(2.85+speed*.26+.4*sin(t))
     this.weather.set(t,speed)
-    const target=this.enemy?voyage.home:voyage.target
-    const aim=shot<.75?s.aimAt:this.enemy?voyage.home.pos:target&&voyage.aimPoint(target)
-    let intercept:T.Vector3|undefined
+    const target=this.enemy?voyage.run.home:voyage.target
+    const aim=shot<.75?s.aimAt:this.enemy?voyage.run.home.pos:target&&voyage.aimPoint(target)
+    let intercept:T.Vector3Like|undefined
     if(this.hasFlak)for(const p of voyage.physics.shots)if(p.owner!==s.id){intercept=p.position;break}
-    for(const {slot,mount,yaw,barrel,aa} of this.guns) {
+    for(const {slot,mount,yaw,barrel,gun} of this.guns) {
+      const aa=gun.kind==='defense'
       const localShot=t-s.gunFiredAt[slot]
       const point=localShot<.55?s.gunAim[slot]:aa?intercept??aim:aim
       if(!point)continue
       const d=mount.worldToLocal(this.direction.copy(point)).sub(yaw.position)
       d.y-=barrel.position.y
-      if(!aa)d.y+=10*flightSeconds(d.length())**2
+      if(!aa)d.y+=10*flightSeconds(gun,d.length())**2
       yaw.rotation.y=Math.atan2(-d.x,-d.z)
       barrel.rotation.x=T.MathUtils.clamp(Math.atan2(d.y,Math.hypot(d.x,d.z)),aa?-.02:-.35,1.15)
       barrel.position.z=(aa?.12:.65)*Math.exp(-localShot*7)*sin(localShot*17)

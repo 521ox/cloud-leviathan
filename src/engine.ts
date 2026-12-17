@@ -3,7 +3,9 @@ import { Sky } from './sky'
 import { Cinema } from './cinema'
 import { Physics } from './physics'
 import { Stream } from './stream'
-import { Voyage, type Tier } from './voyage'
+import { Voyage } from './sim/voyage'
+import type { Tier, GameView } from './sim/view'
+import { CameraRig } from './camera'
 import { Controls } from './pilot'
 import { Plotter } from './plotter'
 import { Effects } from './fleet'
@@ -11,6 +13,7 @@ import { hud, instruments, snapshot } from './hud'
 import { Contact } from './contact'
 import { performancePanel } from './performance'
 import { Soundscape } from './audio'
+import type { CombatCue } from './feedback'
 
 // Measure the full game, including uploads, combat, animation and all passes.
 // Resist single-frame stalls and leave the HUD and canvas DPR at native scale.
@@ -36,32 +39,38 @@ export async function boot(canvas:HTMLCanvasElement){
   await renderer.init()
   const backend='isWebGPUBackend' in renderer.backend?'WebGPU':'WebGL 2'
   const scene=new Scene(),camera=new PerspectiveCamera(42,1,.25,3300)
-  const game=new Voyage(Physics.create())
-  if(new URLSearchParams(location.search).get('study')==='starfall')game.inspect()
+  const sim=new Voyage(Physics.create()),game:GameView=sim
+  if(new URLSearchParams(location.search).get('study')==='starfall')sim.inspect()
   const plot=new Plotter(game,camera)
-  const pilot=new Controls(game,camera,canvas,plot)
+  const rig=new CameraRig(game,camera)
+  const pilot=new Controls(game,sim,rig,canvas,plot)
+  let combat:((cue:CombatCue)=>void)|undefined
+  sim.onEvent=cue=>{
+    if(cue.kind==='mode'){rig.enter();pilot.enter()}
+    else if(cue.kind!=='notice')combat?.(cue)
+  }
   let width=canvas.clientWidth,height=canvas.clientHeight
   function resize(){
     width=canvas.clientWidth;height=canvas.clientHeight
     renderer.setPixelRatio(Math.min(window.devicePixelRatio,1.5))
     renderer.setSize(width,height,false);plot.resize(width,height)
-    pilot.view(.05,width,height)
+    rig.view(.05,width,height)
   }
   resize();hud({status:'测绘风场与云层'})
   const tier:Tier=location.hash==='#eco'?'low':backend==='WebGPU'?'high':'medium'
   const cinema=await Cinema.create(renderer,scene,camera,tier)
   const probe=loadProbe(cinema)
   const sound=new Soundscape()
-  const stream=new Stream(renderer,scene,tier,cinema,sound)
+  const stream=new Stream(renderer,scene,tier,cinema,sound,(inside,outside)=>sim.ready(inside,outside))
   const effects=new Effects(scene,tier)
-  game.onCombat=cue=>{
-    sound.combat(cue);pilot.combat(cue);plot.combat(cue)
+  combat=cue=>{
+    sound.combat(cue);rig.combat(cue);plot.combat(cue)
     if(!game.inHold)effects.combat(cue)
   }
   const contact=new Contact()
-  hud({status:game.study?'载入星陨遗迹 · 烘焙材质':'装载破晓号与背甲要塞'})
-  const [sky]=await Promise.all([Sky.create(scene,tier==='high'),stream.initial(game.study)]).catch(error=>{
-    sound.dispose();pilot.dispose();stream.dispose();contact.dispose();effects.dispose();cinema.dispose();game.physics.dispose();void renderer.dispose()
+  hud({status:game.ui.study?'载入星陨遗迹 · 烘焙材质':'装载破晓号与背甲要塞'})
+  const [sky]=await Promise.all([Sky.create(scene,tier==='high'),stream.initial(game.ui.study)]).catch(error=>{
+    sound.dispose();pilot.dispose();stream.dispose();contact.dispose();effects.dispose();cinema.dispose();sim.physics.dispose();void renderer.dispose()
     throw error
   })
   let muted=false
@@ -82,15 +91,15 @@ export async function boot(canvas:HTMLCanvasElement){
   renderer.onDeviceLost=stop
   function render(dt:number){
     renderer.info.reset()
-    dirty=false;pilot.tick(dt);pilot.view(dt,width,height)
+    dirty=false;pilot.tick(dt);rig.view(dt,width,height)
     sound.update(game,camera,dt)
-    stream.update(game,dt,pilot.near)
+    stream.update(game,dt,rig.near)
     contact.update(game.inHold?stream.hold!.scene:scene,game)
     if(game.inHold)cinema.draw(stream.hold!.scene,0,0)
     else {
       effects.update(game,stream.kit)
-      if(sky.update(game.clock,camera,game.storm,game.poison))sound.thunder()
-      cinema.draw(scene,game.storm,game.poison,game.active.get('iris')?.pos)
+      if(sky.update(game.run.clock,camera,game.region.storm,game.region.poison))sound.thunder()
+      cinema.draw(scene,game.region.storm,game.region.poison,game.region.active.get('iris')?.pos)
     }
   }
   function tick(now:number){
@@ -99,7 +108,7 @@ export async function boot(canvas:HTMLCanvasElement){
     try{
       if(!game.stopped||dirty){
         render(dt)
-        if(!game.study){plot.draw(game.clock);instruments(game)}
+        if(!game.ui.study){plot.draw(game.run.clock);instruments(game)}
         meter.sample(now,game.mode)
       }else{meter.pause();sound.update(game,camera,0)}
       probe(now,game.stopped)
@@ -124,6 +133,6 @@ export async function boot(canvas:HTMLCanvasElement){
   return ()=>{
     dead=true;clearInterval(interval);cancelAnimationFrame(raf);observer.disconnect();pilot.dispose();meter.dispose()
     window.removeEventListener('keydown',audioKey);sound.dispose()
-    game.physics.dispose();contact.dispose();stream.dispose();effects.dispose();sky.dispose();cinema.dispose();void renderer.dispose()
+    sim.physics.dispose();contact.dispose();stream.dispose();effects.dispose();sky.dispose();cinema.dispose();void renderer.dispose()
   }
 }

@@ -1,6 +1,9 @@
 import { create } from 'zustand'
 import { createRef } from 'react'
-import { boardRange, stations, type Voyage, type Tier, type Command, type Part } from './voyage'
+import { boardRange } from './space'
+import { stations, type Part } from './data/modules'
+import type { Command } from './sim/voyage'
+import type { GameView, Tier } from './sim/view'
 import { homeId } from './space'
 
 // React owns the nodes, while rapidly changing readouts sample the simulation
@@ -8,10 +11,10 @@ import { homeId } from './space'
 export const speedReadout=createRef<HTMLElement>()
 export const repairBar=createRef<HTMLElement>()
 export const gunLabel=createRef<HTMLSpanElement>()
-export function instruments(g:Voyage){
+export function instruments(g:GameView){
   const speed=speedReadout.current,bar=repairBar.current,label=gunLabel.current
   if(speed){
-    const value=g.home.speed.toFixed(1)
+    const value=g.run.home.speed.toFixed(1)
     if(speed.textContent!==value)speed.textContent=value
   }
   if(bar)bar.style.transform=`scaleX(${g.progress})`
@@ -31,24 +34,24 @@ export interface Pilot {
   inspect:(view:number)=>void
 }
 
-export function snapshot(g:Voyage){
-  const foe=g.target, terrain=g.active.get(g.physics.bound)
-  const distance=foe?Math.round(g.home.pos.distanceTo(foe.pos)):0
+export function snapshot(g:GameView){
+  const foe=g.target, terrain=g.region.active.get(g.physics.bound)
+  const distance=foe?Math.round(g.run.home.pos.distanceTo(foe.pos)):0
   const focus=g.focus
   const destination=g.zipTarget
-  const slot=g.home.loadout[g.selected]
+  const slot=g.run.home.loadout[g.ui.selected]
   return {
-    paused:g.paused,ended:g.ended,victory:g.victory,mode:g.mode, flying:g.physics.flying,
-    study:g.study,shot:g.shot,cleanFrame:g.cleanFrame,
-    gear:g.throttle,weather:g.weather,action:g.action,tip:g.tip,
-    place:terrain?.name??(g.inHold?'动力舱':g.aboard?'曙光群岛':g.ships.find(s=>s.id===g.physics.bound)?.name),
-    hp:Math.ceil(g.home.hull),energy:Math.round(g.energy),stamina:Math.round(g.endurance),
-    ore:g.ore,steel:g.steel,plans:g.plans,weight:g.home.weight,objective:g.objective,
-    quest:g.mined===0?0:g.built===0?1:g.services===0?2:Math.min(5,3+g.spoils),
-    toast:g.notice,docked:g.aboard,transition:g.transition>0,
-    faultLevels:g.faults.map(Math.round),station:g.station,
+    paused:g.paused,ended:g.run.ended,victory:g.run.victory,mode:g.mode, flying:g.physics.flying,
+    study:g.ui.study,shot:g.ui.shot,cleanFrame:g.ui.cleanFrame,
+    gear:g.run.throttle,weather:g.region.weather,action:g.action,tip:g.tip,
+    place:terrain?.name??(g.inHold?'动力舱':g.aboard?'曙光群岛':g.run.ships.find(s=>s.id===g.physics.bound)?.name),
+    hp:Math.ceil(g.run.home.hull),energy:Math.round(g.run.energy),stamina:Math.round(g.run.endurance),
+    ore:g.run.ore,steel:g.run.steel,plans:g.run.plans,weight:g.run.home.weight,objective:g.run.objective,
+    quest:g.run.quest,
+    toast:g.ui.notice,docked:g.aboard,transition:g.transition>0,
+    faultLevels:g.run.faults.map(Math.round),station:g.station,
     enemy:foe?.name,enemyHp:foe?.hull??0,enemyDist:distance,engaged:foe?.awake||g.mode==='gun',
-    inRange:distance<=g.range,weak:foe?.boardable,aim:g.aim,cannon:foe?.cannon,part:g.part,slot,selected:g.selected,
+    inRange:distance<=g.range,weak:foe?.boardable,aim:g.ui.aim,cannon:foe?.cannon,part:g.ui.part,slot,selected:g.ui.selected,
     boardRange,boardReady:g.aboard&&!!foe&&destination===foe,
     canZip:!!destination||!g.aboard,zipName:!g.aboard?'返回母舰':destination?.space==='deck'?'接舷夺宝':'滑索登岛',
     target:g.inHold?stations[g.station]?.name:focus?.id===homeId?'':g.aboard?g.nearest(true)?.name:'战利品',

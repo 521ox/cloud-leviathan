@@ -1,7 +1,8 @@
 import { PerspectiveCamera, Vector3 } from 'three/webgpu'
-import { cacheSite, homeId, reloadSeconds, shellSpeed, slots } from './space'
+import { at, cacheSite, homeId, slots } from './space'
 import type { CombatCue } from './feedback'
-import { at, catalogue, stations, Vessel, type Voyage } from './voyage'
+import { catalogue, stations } from './data/modules'
+import type { GameView } from './sim/view'
 
 const tau=2*Math.PI, deg=180/Math.PI, ivory='#f6efd8', gold='#f7cf83', teal='#75e4db', red='#ff7359'
 const azimuth=(a:number)=>(a+3600)%360
@@ -15,13 +16,13 @@ export class Plotter {
   private height=1
   private points:{x:number; y:number;index:number}[]=[]
   private face=new Vector3()
-  private game:Voyage
+  private game:GameView
   private cam:PerspectiveCamera
   private next=0
   private impact=-1
   private critical=false
   private incoming=-1
-  constructor(g:Voyage,camera:PerspectiveCamera){
+  constructor(g:GameView,camera:PerspectiveCamera){
     this.game=g;this.cam=camera
     this.ctx=(document.getElementById('plot') as HTMLCanvasElement).getContext('2d')!
     this.map=(document.getElementById('chart') as HTMLCanvasElement).getContext('2d')!
@@ -34,10 +35,10 @@ export class Plotter {
   }
   combat(cue:CombatCue){
     if(cue.kind==='impact'&&cue.owner===homeId){
-      this.impact=this.game.clock
+      this.impact=this.game.run.clock
       this.critical=!!cue.joint||(cue.slot??-1)>=0
     }
-    if(cue.kind==='incoming')this.incoming=Math.max(this.incoming,this.game.clock+cue.point.distanceTo(this.game.home.pos)/shellSpeed)
+    if(cue.kind==='incoming')this.incoming=Math.max(this.incoming,this.game.run.clock+cue.point.distanceTo(this.game.run.home.pos)/cue.speed)
     if((cue.kind==='intercept'||(cue.kind==='impact'&&cue.target===homeId))&&!this.game.physics.shots.some(p=>p.owner!==homeId))this.incoming=-1
   }
 
@@ -46,7 +47,7 @@ export class Plotter {
     c.save();c.translate(w/2,h/2)
     if(g.mode==='gun'){
       if(g.reload>0){
-        c.beginPath();c.arc(0,0,57,-Math.PI/2,-Math.PI/2+tau*(1-g.reload/reloadSeconds))
+        c.beginPath();c.arc(0,0,57,-Math.PI/2,-Math.PI/2+tau*(1-g.reload/g.run.home.mainGun.reload))
         c.lineWidth=2.5;c.strokeStyle=teal;c.stroke()
       }
       const age=t-this.impact
@@ -61,7 +62,7 @@ export class Plotter {
       }
     }
     if(t<this.incoming){
-      const label=g.inHold?`炮弹来袭  ·  甲壳 ${Math.ceil(g.home.hull)}%`:'炮弹来袭'
+      const label=g.inHold?`炮弹来袭  ·  甲壳 ${Math.ceil(g.run.home.hull)}%`:'炮弹来袭'
       c.font='700 14px system-ui,sans-serif';c.textAlign='center'
       const span=c.measureText(label).width+30,y=-Math.min(h*.25,Math.max(72,h/2-218))
       c.fillStyle='#361510ed';c.fillRect(-span/2,y-18,span,29)
@@ -103,11 +104,11 @@ export class Plotter {
     c.strokeStyle='#badfd937';c.lineWidth=.9
     for(const r of [24,48,73]){c.beginPath();c.arc(0,0,r,0,tau);c.stroke()}
     c.fillStyle='#bcd7cc31';c.fillRect(-75,0,150,1);c.fillRect(0,-75,1,150)
-    const north=g.home.heading
+    const north=g.run.home.heading
     c.save();c.rotate(-north)
     c.fillStyle=ivory;c.font='bold 13px Georgia';c.textAlign='center';c.fillText('N',0,-65)
-    for(const island of g.active.values()){
-      const p=island.pos.clone().sub(g.home.pos).multiplyScalar(.216)
+    for(const island of g.region.active.values()){
+      const p=island.pos.clone().sub(g.run.home.pos).multiplyScalar(.216)
       if(p.length()>79)continue
       const r=island.space==='small'?4:island.space==='medium'?6:9
       c.beginPath()
@@ -118,9 +119,9 @@ export class Plotter {
       c.closePath();c.strokeStyle='#dac89d';c.fillStyle='#998660b8';c.fill();c.stroke()
       if(!island.mined){c.fillStyle=teal;c.fillRect(p.x-1.6,p.z-1.6,3.2,3.2)}
     }
-    for(const foe of g.foes){
+    for(const foe of g.run.foes){
       if(foe.looted)continue
-      const p=foe.pos.clone().sub(g.home.pos);const heading=bearing(p)
+      const p=foe.pos.clone().sub(g.run.home.pos);const heading=bearing(p)
       c.save();c.rotate(heading);c.translate(0,-Math.min(p.length()*.216,76));c.fillStyle=red
       c.beginPath();c.moveTo(0,-5);c.lineTo(4,3);c.lineTo(0,1);c.lineTo(-4,3);c.fill();c.restore()
     }
@@ -156,7 +157,7 @@ export class Plotter {
       const markerHeight=this.width<=420&&i===g.station?1.52:1.99
       const point=new Vector3(s.x,s.y+markerHeight,s.z+(i===0?.73:.26))
       const mark=this.project(point.clone())
-      const tint=i===g.station?teal:g.faults[i]>70?red:gold
+      const tint=i===g.station?teal:g.run.faults[i]>70?red:gold
       if(mark.front&&mark.x>48&&mark.x<this.width-48&&mark.y>88&&mark.y<this.height-90){
         this.flag(point,s.name,tint)
         return
@@ -173,8 +174,8 @@ export class Plotter {
     const g=this.game,c=this.ctx
     this.points=[]
     slots.forEach(({x,z},i)=>{
-      const part=g.home.loadout[i], selected=g.selected===i
-      const p=this.project(at(g.home,x,part?Math.min(3,catalogue[part].h):.18,z))
+      const part=g.run.home.loadout[i], selected=g.ui.selected===i
+      const p=this.project(at(g.run.home,x,part?Math.min(3,catalogue[part].h):.18,z))
       this.points.push({x:p.x,y:p.y,index:i})
       c.save();c.translate(p.x,p.y)
       c.strokeStyle=selected?gold:part?'#e7dabcaa':teal;c.fillStyle=selected?'#98722de8':'#071823b8';c.lineWidth=selected?2.5:1.5
@@ -184,7 +185,7 @@ export class Plotter {
   }
   pick(x:number,y:number){
     const best=this.points.map(p=>({...p,d:Math.hypot(p.x-x,p.y-y)})).sort((a,b)=>a.d-b.d)[0]
-    if(best?.d<42)this.game.selected=best.index
+    if(best?.d<42)return best.index
   }
   draw(t:number){
     const g=this.game,c=this.ctx
@@ -193,17 +194,17 @@ export class Plotter {
     if(g.mode==='build'){this.build();return}
     if(g.inHold){this.serviceMarkers();return}
     if(g.physics.flying)return
-    this.compass(g.mode==='sail'?g.home.heading:bearing(this.cam.getWorldDirection(this.face)))
+    this.compass(g.mode==='sail'?g.run.home.heading:bearing(this.cam.getWorldDirection(this.face)))
     if(t>=this.next){this.chart();this.next=t+.09}
     if(!g.aboard){if(!g.recovered)this.flag(at(g.world,cacheSite.x,1.58,cacheSite.z),'图纸宝箱',gold);return}
     if(g.mode==='walk'){
-      if(!g.nearHatch)this.flag(at(g.home,0,1,0),'动力舱',teal)
-      this.flag(at(g.home,0,2.7,-16),'驾驶台',gold);return
+      if(!g.nearHatch)this.flag(at(g.run.home,0,1,0),'动力舱',teal)
+      this.flag(at(g.run.home,0,2.7,-16),'驾驶台',gold);return
     }
     const foe=g.target
     if(g.mode==='gun'&&foe){this.flag(at(foe,0,12,0),foe.name,red);return}
     const island=g.nearest(true)??g.nearest()
-    if(island){const d=Math.round(island.pos.distanceTo(g.home.pos));this.flag(at(island,0,16,0),`${island.name}  ·  ${d} m`,gold)}
-    if(foe instanceof Vessel&&foe.pos.distanceTo(g.home.pos)<410)this.flag(at(foe,0,20,0),`${foe.name}  ·  ${Math.round(foe.pos.distanceTo(g.home.pos))} m`,red)
+    if(island){const d=Math.round(island.pos.distanceTo(g.run.home.pos));this.flag(at(island,0,16,0),`${island.name}  ·  ${d} m`,gold)}
+    if(foe&&foe.pos.distanceTo(g.run.home.pos)<410)this.flag(at(foe,0,20,0),`${foe.name}  ·  ${Math.round(foe.pos.distanceTo(g.run.home.pos))} m`,red)
   }
 }

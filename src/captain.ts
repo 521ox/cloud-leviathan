@@ -1,7 +1,7 @@
 import { AnimationMixer, LoopOnce, Mesh, Quaternion, SkinnedMesh, Vector3, type Object3D } from 'three/webgpu'
 import { clone } from 'three/addons/utils/SkeletonUtils.js'
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js'
-import type { Voyage } from './voyage'
+import type { GameView } from './sim/view'
 import { cableHeight } from './space'
 
 const up=new Vector3(0,1,0)
@@ -59,9 +59,9 @@ export class Captain {
     this.pose=next
   }
 
-  update(game:Voyage,dt:number){
+  update(game:GameView,dt:number){
     const p=game.physics
-    this.root.visible=!game.study&&(game.mode==='walk'||game.mode==='sail')
+    this.root.visible=!game.ui.study&&(game.mode==='walk'||game.mode==='sail')
     if(!this.root.visible)return
     this.root.position.copy(p.worldFoot)
     this.trolley.visible=p.flying

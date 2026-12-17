@@ -1,6 +1,8 @@
 import R from '@dimforge/rapier3d'
-import { Matrix4, Quaternion, Vector3 } from 'three/webgpu'
-import { barrelLength, cacheSite, flightSeconds, homeId, radii, type Block, type Fragment, type Frame, type Impact, type Projectile } from './space.ts'
+import { Matrix4, Quaternion, Vector3 } from 'three'
+import { radii, type Block, type Fragment, type Frame, type Impact, type Projectile } from './space.ts'
+import { shapes } from './data/shapes.ts'
+import { barrelLength, flightSeconds, type Salvo, type Defense } from './data/weapons.ts'
 
 const h = 1 / 90
 const gravity = 20
@@ -31,43 +33,16 @@ class Surface {
     this.controller.enableSnapToGround(.18)
     this.controller.setMaxSlopeClimbAngle(.75)
     this.controller.setMinSlopeSlideAngle(.8)
-    const box = (x:number,y:number,z:number,w:number,height:number,d:number) =>
-      this.world.createCollider(R.ColliderDesc.cuboid(w/2,height/2,d/2).setTranslation(x,y,z))
-    const s = frame.space
-    if (s === 'deck' || s === 'hold') {
-      const end = s === 'deck' ? 20 : 13
-      for (const side of [-1,1]) {
-        box(side*12,5,0,.5,12,end*2).setCollisionGroups(crew)
-        box(0,5,side*end,24,12,.5).setCollisionGroups(crew)
-      }
-      if (s === 'deck') {
-        box(0,-11.5,0,24,23,40).setCollisionGroups(solid)
-        box(0,2,17,6,4,6)
-        for (const x of [-15,15]) for (const z of [-10,10]) {
-          this.joints.add(this.world.createCollider(R.ColliderDesc.ball(3.2).setTranslation(x,-13,z)).handle)
-        }
-      } else {
-        box(0,-.5,0,24,1,26)
-        box(0,2,9.5,24,4,7)
-        box(0,4,-6,6,8,6)
-        for (const side of [-1,1]) {
-          box(side*8.72,3.5,-6.36,2,7,2)
-          box(side*7.25,4.45,6,9.5,1.1,.18)
-          box(side*6,5,9,2,2,2)
-          box(side*7,1,-3,2,2,2)
-        }
-        const rotation = new Quaternion().setFromAxisAngle(new Vector3(1,0,0), -Math.atan(.5))
-        const center = new Vector3(0,-.2,0).applyQuaternion(rotation).add(new Vector3(0,2,2))
-        box(center.x,center.y,center.z,5,.4,Math.sqrt(80)).setRotation(rotation)
-      }
-    } else {
-      this.world.createCollider(R.ColliderDesc.cylinder(2,radii[s]).setTranslation(0,-2,0))
-      if(frame.id==='iris'){
-        box(2.2,3,-.2,2.7,6,2.7)
-        box(-2.65,2,0,1.65,4,1.6)
+    for(const shape of shapes(frame)){
+      const desc=shape.kind==='box'?R.ColliderDesc.cuboid(shape.width/2,shape.height/2,shape.depth/2):
+        shape.kind==='joint'?R.ColliderDesc.ball(shape.radius):R.ColliderDesc.cylinder(shape.height/2,shape.radius)
+      const collider=this.world.createCollider(desc.setTranslation(shape.x,shape.y,shape.z))
+      if(shape.kind==='joint')this.joints.add(collider.handle)
+      if(shape.kind==='box'){
+        if(shape.group)collider.setCollisionGroups(shape.group==='crew'?crew:solid)
+        if(shape.rotation)collider.setRotation(shape.rotation)
       }
     }
-    if(s!=='hold'&&frame.id!==homeId)box(cacheSite.x,.53,cacheSite.z,1.52,1.06,.92).setCollisionGroups(crew)
     this.world.step()
   }
 
@@ -96,7 +71,7 @@ class Surface {
 
 type Body = { body:R.RigidBody; life:number }
 type Round = Projectile & Body & {damage:number}
-type Tracer = Projectile & {target:Projectile; life:number; slot:number}
+type Tracer = Projectile & {target:Projectile; life:number; slot:number; radius:number}
 type Flight = { body:R.RigidBody; destination:Surface; landing:Vector3; start:Vector3; previous:Vector3; time:number; duration:number }
 
 export class Physics {
@@ -280,9 +255,9 @@ export class Physics {
     list.splice(i,1)
   }
 
-  fire(owner:string, pivot:Vector3, target:Vector3,damage=owner===homeId?26:12) {
+  fire(owner:string, pivot:Vector3, target:Vector3,gun:Salvo,damage:number) {
     if (this.rounds.length === 64) this.discard(this.rounds,0)
-    const time = flightSeconds(pivot.distanceTo(target))
+    const time = flightSeconds(gun,pivot.distanceTo(target))
     // The barrel and launch velocity share a direction toward the gravity-corrected aim.
     const velocity = target.clone().sub(pivot)
     velocity.y += gravity*time*time/2
@@ -292,8 +267,8 @@ export class Physics {
     return source
   }
 
-  defend(owner:string,slot:number,pivot:Vector3,aim:Vector3,locked?:Projectile){
-    const speed=155, range=82
+  defend(owner:string,slot:number,pivot:Vector3,aim:Vector3,gun:Defense,locked?:Projectile){
+    const {speed,range}=gun
     for(const target of this.rounds){
       if(locked?target!==locked:this.bursts.some(t=>t.target===target))continue
       if(target.owner===owner||pivot.distanceToSquared(target.position)>range*range)continue
@@ -308,11 +283,11 @@ export class Physics {
         else hi=t
       }
       const distance=pivot.distanceTo(this.temp)
-      if(distance<=barrelLength||distance>range||this.temp.y-pivot.y<-.02*distance)continue
+      if(distance<=barrelLength||distance>range||this.temp.y-pivot.y<gun.minSlope*distance)continue
       aim.copy(this.temp)
       const velocity=aim.clone().sub(pivot).setLength(speed)
       const point=pivot.clone().addScaledVector(velocity,barrelLength/speed)
-      this.bursts.push({owner,slot,target,position:point.clone(),velocity,life:range/speed})
+      this.bursts.push({owner,slot,target,position:point.clone(),velocity,life:range/speed,radius:gun.radius})
       return {target,point}
     }
   }
@@ -352,7 +327,7 @@ export class Physics {
       if(t.target!==shot)continue
       const r=this.start.subVectors(shot.position,t.position)
       const v=this.direction.subVectors(end,shot.position).addScaledVector(t.velocity,-dt)
-      const vv=v.lengthSq(),rv=r.dot(v),c=r.lengthSq()-.55**2
+      const vv=v.lengthSq(),rv=r.dot(v),c=r.lengthSq()-t.radius**2
       const disc=rv*rv-vv*c
       if(disc<0||!vv)continue
       const entry=c<=0?0:(-rv-Math.sqrt(disc))/vv

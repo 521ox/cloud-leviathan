@@ -1,7 +1,7 @@
 import * as T from 'three/webgpu'
 import { attribute, cameraViewMatrix, mix, positionView, smoothstep, texture, uniform, uv, vec2, vec3, vec4 } from 'three/tsl'
 import { ImprovedNoise } from 'three/addons/math/ImprovedNoise.js'
-import type { Tier, Voyage } from '../voyage.ts'
+import type { Tier, GameView } from '../sim/view.ts'
 
 const {sin,cos,PI}=Math
 
@@ -66,14 +66,14 @@ export class Wisps {
     this.mesh.name='deck_wind'; this.mesh.frustumCulled=false; this.mesh.visible=false
   }
 
-  update(v:Voyage,dt:number) {
+  update(v:GameView,dt:number) {
     this.mesh.visible=!v.inHold
     if(v.inHold)return
-    const t=v.clock, speed=Math.abs(v.home.speed), weather=Math.max(v.storm,v.poison)
+    const t=v.run.clock, speed=Math.abs(v.run.home.speed), weather=Math.max(v.region.storm,v.region.poison)
     this.travel+=dt*(5.4+speed*.93+weather*5.5+1.2*sin(.81*t))
     this.hero.value.copy(v.physics.worldFoot); this.hero.value.y+=.96
-    this.shadow.value.setRGB(.46-.25*weather,.62-.27*v.storm,.77-.29*v.poison-.18*v.storm)
-    this.light.value.setRGB(1.72-.64*weather,1.43-.46*v.storm,1.13-.36*v.poison)
+    this.shadow.value.setRGB(.46-.25*weather,.62-.27*v.region.storm,.77-.29*v.region.poison-.18*v.region.storm)
+    this.light.value.setRGB(1.72-.64*weather,1.43-.46*v.region.storm,1.13-.36*v.region.poison)
     const wide=v.mode==='sail', scale=wide?1.35:1
     const density=(wide?.15:v.mode==='walk'?.25:.12)*(1+1.8*weather)*Math.sqrt(8/this.banks)
     let n=0

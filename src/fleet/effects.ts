@@ -1,5 +1,5 @@
 import * as T from 'three/webgpu'
-import type { Tier, Voyage } from '../voyage.ts'
+import type { Tier, GameView } from '../sim/view.ts'
 import type { CombatCue } from '../feedback.ts'
 import { Mist } from './mist.ts'
 import { cableHeight } from '../space.ts'
@@ -33,7 +33,7 @@ export class Effects {
   private readonly curve=new T.CatmullRomCurve3([new T.Vector3(),new T.Vector3(),new T.Vector3()])
   private readonly a=new T.Vector3()
   private readonly b=new T.Vector3()
-  private voyage?:Voyage
+  private voyage?:GameView
   private readonly blasts:Blast[]=[]
 
   constructor(scene:T.Scene,tier:Tier) {
@@ -50,7 +50,7 @@ export class Effects {
     scene.add(this.root)
   }
 
-  private stroke(mesh:T.InstancedMesh,a:T.Vector3,b:T.Vector3,radius:number,r:number,g:number,blue:number) {
+  private stroke(mesh:T.InstancedMesh,a:T.Vector3,b:T.Vector3Like,radius:number,r:number,g:number,blue:number) {
     const o=this.temp
     if(mesh.count===mesh.instanceMatrix.count)return
     this.dir.subVectors(b,a)
@@ -59,7 +59,7 @@ export class Effects {
     mesh.setMatrixAt(mesh.count,o.matrix); mesh.setColorAt(mesh.count++,this.color.setRGB(r,g,blue))
   }
 
-  private tether(v:Voyage) {
+  private tether(v:GameView) {
     const rope=v.rope, {head,ore}=this.hook
     head.visible=!!rope
     if(!rope)return
@@ -102,7 +102,7 @@ export class Effects {
       }
     }
     if(this.blasts.length===24)this.blasts.shift()
-    this.blasts.push({kind,point:point.clone(),direction,at:this.voyage?.clock??0})
+    this.blasts.push({kind,point:point.clone(),direction,at:this.voyage?.run.clock??0})
   }
 
   private wave(p:T.Vector3,normal:T.Vector3,radius:number,energy:number,cold:boolean){
@@ -165,7 +165,7 @@ export class Effects {
     }
   }
 
-  update(voyage:Voyage,kit?:T.Group):void {
+  update(voyage:GameView,kit?:T.Group):void {
     const firstFrame=!this.voyage
     this.voyage=voyage
     if(kit!==this.kit){
@@ -181,9 +181,9 @@ export class Effects {
     const metal=this.debris, o=this.temp, a=this.a, b=this.b
     this.light.begin(); this.ash.begin(); for(const mesh of this.batches)mesh.count=0
     this.tether(voyage)
-    if(this.wasRiding&&!voyage.physics.flying)this.landedAt=voyage.clock
+    if(this.wasRiding&&!voyage.physics.flying)this.landedAt=voyage.run.clock
     this.wasRiding=voyage.physics.flying
-    const since=voyage.clock-this.landedAt
+    const since=voyage.run.clock-this.landedAt
     if(since<.55){
       const p=voyage.physics.worldFoot, r=.25+2.9*since
       for(let i=0;i<13;i++)this.ash.add(p.x+r*sin(2.4*i),p.y+.1+since*.22,p.z+r*cos(2.4*i),
@@ -212,7 +212,7 @@ export class Effects {
       metal.setColorAt(metal.count,this.color.setHex(metal.count%3?0x455162:0xc77c3c)); metal.count++
     }
     for(let i=this.blasts.length-1;i>=0;i--){
-      const blast=this.blasts[i],age=voyage.clock-blast.at
+      const blast=this.blasts[i],age=voyage.run.clock-blast.at
       if(age>=lifetime[blast.kind])this.blasts.splice(i,1)
       else this.blast(blast,age)
     }
