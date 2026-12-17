@@ -20,10 +20,10 @@ async function readMap(path, limit, slot) {
   return image
 }
 
-async function packORM(path, limit) {
+export async function packChannels(path, limit, slots) {
   const channels = []
   let width, height
-  for (const slot of ['ao', 'roughness', 'metallic']) {
+  for (const slot of slots) {
     const image = await readMap(path(slot), limit, slot)
     const { data, info } = await image.extractChannel(0).raw().toBuffer({ resolveWithObject: true })
     if (channels.length && (info.width !== width || info.height !== height)) {
@@ -42,7 +42,7 @@ async function packORM(path, limit) {
   return sharp(rgb, { raw: { width, height, channels: 3 } })
 }
 
-async function encode(dir, image, slot, wall, repeat) {
+export async function encode(dir, image, slot, wall, repeat) {
   await image.png().toFile(join(dir, 'input.png'))
   // UASTC uses KTX2 Zstandard by default. Keep RGB normal and ORM channels
   // independent, with no green inversion or color-space conversion.
@@ -76,11 +76,17 @@ export async function bindBakes(doc, rawDir, lod, starfall, ship) {
   }
   const dir = await mkdtemp(join(tmpdir(), 'leviathan-basis-'))
   try {
+    const joinery = new Map()
     for (const material of doc.getRoot().listMaterials()) {
       const name = material.getName()
-      const tiled = dual.get(material)
-      const path = slot => join(rawDir, `${name}_${slot}.png`)
+      // The embedded study maps are a single UV1 preview while the shared
+      // repeating library streams. Never duplicate them per finish.
+      const study = name.startsWith('study_')
+      const tiled = dual.get(material) && !study
+      const atlas = study ? 'joinery' : name
+      const path = slot => join(rawDir, `${atlas}_${slot}.png`)
       async function texture(slot) {
+        if (study && joinery.has(slot)) return joinery.get(slot)
         let limit = starfall ? (name === 'leaf' ? 512 : 2048) >> lod
           : [2048, slot === 'albedo' ? 512 : 256, 128][lod]
         if (name === 'bulkhead') limit = [4096, 2048, 512][lod]
@@ -90,9 +96,12 @@ export async function bindBakes(doc, rawDir, lod, starfall, ship) {
           else if (accent) limit = slot === 'albedo' ? 256 : 128
           else if (slot !== 'albedo') limit = 192
         }
-        const image = slot === 'orm' ? await packORM(path, limit) : await readMap(path(slot), limit, slot)
+        if (study) limit = [slot === 'normal' ? 1024 : 512, slot === 'albedo' ? 256 : 128, 64][lod]
+        const image = slot === 'orm' ? await packChannels(path, limit, ['ao', 'roughness', 'metallic']) : await readMap(path(slot), limit, slot)
         const bytes = await encode(dir, image, slot, name === 'bulkhead', tiled && slot !== 'orm')
-        return doc.createTexture(`${name}_${slot}`).setImage(bytes).setMimeType('image/ktx2')
+        const map = doc.createTexture(`${atlas}_${slot}`).setImage(bytes).setMimeType('image/ktx2')
+        if (study) joinery.set(slot, map)
+        return map
       }
       const orm = await texture('orm')
       material.setBaseColorFactor([1, 1, 1, 1]).setMetallicFactor(1).setRoughnessFactor(1)
@@ -100,12 +109,14 @@ export async function bindBakes(doc, rawDir, lod, starfall, ship) {
         .setNormalScale(starfall ? { column: .68, bark: .57, rock: .54, leaf: .55 }[name] : 1).setOcclusionStrength(.78)
         .setOcclusionTexture(orm).setMetallicRoughnessTexture(orm)
       if (name === 'leaf' || name === 'cloth') material.setDoubleSided(true)
+      if (name === 'study_pane') material.setAlphaMode('BLEND').setBaseColorFactor([1, .98, .92, .2])
+      if (name === 'study_lamp') material.setEmissiveFactor([1, .48, .16])
       if (glow.has(name)) material.setEmissiveFactor(glow.get(name))
       if (name === 'pericardium') material.setAlphaMode('BLEND').setBaseColorFactor([1, .32, .36, .32]).setDoubleSided(true)
       for (const info of listTextureInfoByMaterial(material)) {
         const mask = info === material.getOcclusionTextureInfo() || info === material.getMetallicRoughnessTextureInfo()
         const wrap = tiled && !mask ? TextureInfo.WrapMode.REPEAT : TextureInfo.WrapMode.CLAMP_TO_EDGE
-        info.setTexCoord(tiled && mask ? 1 : 0).setWrapS(wrap).setWrapT(wrap)
+        info.setTexCoord(study || (tiled && mask) ? 1 : 0).setWrapS(wrap).setWrapT(wrap)
       }
     }
   } finally {

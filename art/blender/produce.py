@@ -216,7 +216,7 @@ def leaf_master():
 
 
 def isolated_atlas(name):
-    return domain in ('core','leviathan','islands') or (domain=='fortress' and name in ('fortress','deckwork'))
+    return domain in ('core','leviathan','islands') or (domain=='fortress' and name in ('fortress','deckwork','joinery'))
 
 
 def tag_solids(mesh,first):
@@ -255,7 +255,7 @@ def separate_projection(mesh):
 
 def bake(name,receiver):
     extent={'leaf':512,'filament':512,'crystal':512,'Tidefire':512,'pericardium':512,
-            'hide_ventricle':1024,'ichor':1024,'captain':1536,'gardens':1536}
+            'hide_ventricle':1024,'ichor':1024,'captain':1536,'gardens':1536,'joinery':1024}
     width=args.size*2 if name=='bulkhead' else min(args.size,extent.get(name,args.size))
     trees=receiver.active_material.node_tree
     node=trees.nodes.new('ShaderNodeTexImage')
@@ -274,7 +274,9 @@ def bake(name,receiver):
     cage={'column':.021,'bark':.038,'rock':.155,'leaf':.035,'leviathan':.27,'harness':.12,
           'Tidefire':.037,'captain':.005,'core':.035,'machinery':.028,'islands':.13,
           'gardens':.067,'hide_ventricle':.058,'pericardium':.04,'ichor':.012}.get(name,.018)
-    for channel,kind in [('albedo','EMIT'),('normal','NORMAL'),('roughness','ROUGHNESS'),('metallic','EMIT'),('ao','AO')]:
+    channels=[('albedo','EMIT'),('normal','NORMAL'),('roughness','ROUGHNESS'),('metallic','EMIT'),('ao','AO')]
+    if name=='joinery':channels.extend([('wear','EMIT'),('soil','EMIT')])
+    for channel,kind in channels:
         for finish in finishes.values():finish.channel(channel)
         img=bpy.data.images.new(name+'_'+channel,width=width,height=width,float_buffer=True,alpha=False)
         img.colorspace_settings.name='sRGB' if channel=='albedo' else 'Non-Color'
@@ -291,7 +293,7 @@ def bake(name,receiver):
             for finish in finishes.values():finish.projection_space(True)
             # Cast from inside narrow hard-surface recesses; island relief and
             # folded foliage need more clearance to reach their high meshes.
-            extrusion={'fortress':.004,'deckwork':.004,'core':.004,'machinery':.004,
+            extrusion={'fortress':.004,'deckwork':.004,'joinery':.004,'core':.004,'machinery':.004,
                        'bulkhead':.004,'islands':.055,'gardens':.09}.get(name,cage)
         result=bpy.ops.object.bake(type=kind,target='IMAGE_TEXTURES',use_selected_to_active=True,
             cage_extrusion=extrusion,max_ray_distance=cage*2.85,margin=max(2,width//310),
@@ -346,8 +348,8 @@ def prepare_workshop(w):
             relief(obj,part.relief,max(.008,part.relief*1.72))
         else:
             bevel(obj,max(.0003,part.bevel),3)
-            if part.atlas=='islands':
-                # Simple subdivision fans across concave arch cutouts.
+            if part.atlas=='islands' or (domain=='fortress' and obj.get('DieCut')):
+                # Simple subdivision fans across concave arch and rim cutouts.
                 obj.modifiers.new('Support concave faces','TRIANGULATE').min_vertices=5
             subdivision(obj,2 if len(obj.data.polygons)<220 else 1,True)
             if part.finish in ('stone','slate','paving'):

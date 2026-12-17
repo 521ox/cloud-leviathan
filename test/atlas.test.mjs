@@ -114,13 +114,13 @@ for (const domain of domains) {
 
 // Use the shipped browser transcoder's classic-script entry point. RGBA32
 // keeps the sign of tangent Z; reconstructing blue from RG would hide flips.
-async function normalDecoder() {
+async function basisDecoder() {
   const script = readFileSync('public/basis/basis_transcoder.js', 'utf8')
   const basis = runInNewContext(`${script}\nBASIS`, { TextDecoder, Uint8Array, console })
   const module = await basis({ wasmBinary: readFileSync('public/basis/basis_transcoder.wasm') })
   module.initializeBasis()
-  return texture => {
-    const file = new module.KTX2File(texture.getImage())
+  return bytes => {
+    const file = new module.KTX2File(bytes)
     try {
       const rgba32 = 13, width = file.getWidth(), height = file.getHeight()
       const pixels = new Uint8Array(width * height * 4)
@@ -149,7 +149,22 @@ function reversed(uv, { width, height, pixels }, inset) {
   return { count, flipped }
 }
 
-const decoder = normalDecoder()
+const decoder = basisDecoder()
+test('deck mask channels carry independent occlusion, wear and soil after Basis compression', async () => {
+  const decode = await decoder
+  const { pixels } = decode(new Uint8Array(readFileSync('public/deck/joinery.ktx2')))
+  const low = [255,255,255], high = [0,0,0], different = [0,0,0]
+  for (let i=0;i<pixels.length;i+=4) for (let j=0;j<3;j++) {
+    low[j] = Math.min(low[j],pixels[i+j])
+    high[j] = Math.max(high[j],pixels[i+j])
+    if (Math.abs(pixels[i+j]-pixels[i+(j+1)%3]) > 20) different[j]++
+  }
+  for (let j=0;j<3;j++) {
+    assert.ok(high[j]-low[j] > 100, `empty mask channel ${j}`)
+    assert.ok(different[j] > pixels.length/400, `duplicate mask channel ${j}`)
+  }
+})
+
 for (const domain of domains) test(`${domain} main surfaces have no reversed normal patches`, async t => {
   const decode = await decoder, maps = new Map(), blades = new Map(), patches = new Map()
   let total = 0, inverted = 0
@@ -158,7 +173,7 @@ for (const domain of domains) test(`${domain} main surfaces have no reversed nor
     if (material.getName() === 'captain') continue // character clothing is outside the environment bake
     const pivot = node.getParentNode()?.getName(), center = tri.getMidpoint(new Vector3()), nz = tri.getNormal(new Vector3()).z
     const blade = pivot === 'rotor' && Math.abs(nz) > .72 && Math.hypot(center.x, center.y - 3.56) > .53
-    if (!maps.has(material)) maps.set(material, decode(material.getNormalTexture()))
+    if (!maps.has(material)) maps.set(material, decode(material.getNormalTexture().getImage()))
     // Cover the full blade including the rim. Elsewhere sample interiors
     // to distinguish large faults from filtering at bevel transitions.
     const { count, flipped } = reversed(uv, maps.get(material), blade ? 0 : 1 / 16)

@@ -59,6 +59,12 @@ export async function* compressDomain(rawDir, domain) {
       if (prim.getMode() !== 4 || !prim.getMaterial() || !prim.getAttribute('NORMAL') || !prim.getAttribute('TEXCOORD_0')) {
         throw new Error(`${mesh.getName()} requires triangles with material, normals and UVMap`)
       }
+      if (prim.getMaterial().getName().startsWith('study_')) {
+        // Quantize() skips UVs beyond [0,1]. Snap repeated coordinates to
+        // quarter-texel precision on the largest sheet before Meshopt packing.
+        const tile = prim.getAttribute('TEXCOORD_0').getArray()
+        for (let i = 0; i < tile.length; i++) tile[i] = Math.round(tile[i] * 8192) / 8192
+      }
     }
   }
   await source.transform(weld({ overwrite: false }))

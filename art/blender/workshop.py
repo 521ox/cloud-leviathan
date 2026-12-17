@@ -35,6 +35,8 @@ class Part:
     atlas: str
     bone: object
     tint: tuple
+    surface: str = ''
+    trim: tuple = ()
 
 
 def raw(name, points, faces, smooth=False):
@@ -98,6 +100,7 @@ class Workshop:
         bpy.data.objects.remove(tool,do_unlink=True)
         bpy.data.meshes.remove(data)
         if not len(obj.data.polygons):raise ValueError(f'Cut erased {obj.name}')
+        obj['DieCut']=True
         self.cuts+=1
 
     def beam(self,name,a,b,width,depth,finish,parent,**options):

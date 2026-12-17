@@ -3,6 +3,7 @@ import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js'
 import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js'
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 import { ShipView } from './fleet'
+import { DeckLibrary } from './fleet/deck'
 import { Captain } from './captain'
 import { warmHatch } from './runtime'
 import type { Cinema } from './cinema'
@@ -31,6 +32,7 @@ function free(gltf:GLTF){
 
 // The shelf alone owns shared GLB buffers. Actors retain their old LOD until its replacement is ready.
 class Shelf {
+  readonly deck=new DeckLibrary()
   private readonly data=new Map<string,Model>()
   private readonly ktx=new KTX2Loader().setWorkerLimit(2).setTranscoderPath('./basis/')
   private readonly loader=new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)
@@ -41,6 +43,9 @@ class Shelf {
     MeshoptDecoder.useWorkers(tier==='high'?2:1)
     this.loader.setKTX2Loader(this.ktx.detectSupport(renderer))
     this.idleLimit=tier==='high'?3:tier==='medium'?2:1
+  }
+  streamDeck(tier:Tier){
+    return this.deck.load(this.ktx,tier)
   }
   want(domain:Domain,level:number){
     const name=`${domain}-lod${level}`
@@ -73,7 +78,7 @@ class Shelf {
     }
     this.used.clear()
   }
-  dispose(){this.used.clear();this.release(true);this.ktx.dispose();MeshoptDecoder.useWorkers(0)}
+  dispose(){this.used.clear();this.release(true);this.deck.dispose();this.ktx.dispose();MeshoptDecoder.useWorkers(0)}
 }
 
 class Islands {
@@ -115,6 +120,7 @@ export class Stream {
   private prevBound=''
   hold?:Hold
   private refresh=0
+  private deckState:'idle'|Model|'ready'|'failed'='idle'
   constructor(renderer:WebGPURenderer,scene:Scene,tier:Tier,private readonly cinema:Cinema,private readonly sound:Soundscape,
     private readonly reportReady:(indoor:boolean,outdoor:boolean)=>void){
     this.bank=new Shelf(renderer,tier);this.outside=scene;this.tier=tier
@@ -188,6 +194,21 @@ export class Stream {
       this.outside.add(cluster.nodes);this.rocks.set(key,cluster)
     }
   }
+  private async prepareDeck(kit:Model){
+    // Keep the embedded preview visible until both near and distant programs
+    // are ready. Borrow the current kit only for the duration of compilation.
+    this.deckState=kit
+    try{
+      await this.bank.streamDeck(this.tier)
+      if(this.deckState!==kit)return
+      await this.cinema.prepareExterior(this.bank.deck.programs(kit.result!.scene,this.tier))
+      this.deckState='ready'
+    }catch(error){
+      this.deckState='failed'
+      this.bank.deck.dispose()
+      console.warn('Deck finishes unavailable; retaining baked previews.',error)
+    }
+  }
   private fleet(game:GameView,near:boolean){
     const {run:{home},physics}=game
     const high=this.tier==='high'
@@ -222,6 +243,8 @@ export class Stream {
       }
     }
     const primary=this.actors.get(homeId)
+    if(primary&&this.deckState==='idle'&&!game.ui.study)void this.prepareDeck(primary.kit)
+    if(this.deckState==='ready')for(const actor of this.actors.values())actor.view.bindDeck(this.bank.deck)
     if(primary&&primary.kit!==this.captainKit){
       this.captainKit=primary.kit
       // The emissive wreck is absent from intact ships. Don't compile its
@@ -266,6 +289,7 @@ export class Stream {
       this.fleet(game,near);this.terrain(game)
     }else this.unloadOutdoor()
     this.reportReady(!!this.hold&&!this.preparing,this.actors.has(homeId)&&this.rocks.size>0)
+    if(typeof this.deckState==='object')this.bank.used.add(this.deckState)
     this.bank.release(indoors&&!game.transition)
   }
   update(game:GameView,dt:number,near:boolean,environmentTime:number,still:boolean){
@@ -299,5 +323,5 @@ export class Stream {
     }
     this.captain?.update(game,dt)
   }
-  dispose(){this.unloadOutdoor();this.unloadHold();this.bank.dispose()}
+  dispose(){this.deckState='idle';this.unloadOutdoor();this.unloadHold();this.bank.dispose()}
 }

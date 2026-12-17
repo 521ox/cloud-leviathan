@@ -9,12 +9,14 @@ import { sentry } from './data/raid.ts'
 import type { GameView, VesselView, Tier } from './sim/view.ts'
 import { Mist } from './fleet/mist.ts'
 import { Wisps } from './fleet/wisps.ts'
+import type { DeckLibrary } from './fleet/deck.ts'
 export { Effects } from './fleet/effects.ts'
 
 const { sin, cos, abs } = Math
 const raider:Record<string,[number,number,number]> = {
   leviathan:[2.35,.32,.21], harness:[1.17,.47,.36], fortress:[1,.59,.45],
   deckwork:[.85,.62,.58], Tidefire:[1,.14,.04], crystal:[1,.14,.04],
+  study_navy:[1,.59,.45], study_oak:[.85,.62,.58], study_enamel:[1,.59,.45],
 }
 
 // Share two wind graphs across the entire fleet. Per-object uniforms decode
@@ -58,7 +60,8 @@ function disposeCloth(o:T.Object3D) {
   if(o instanceof T.Mesh&&o.parent?.name.startsWith('flag_'))o.material.dispose()
 }
 
-type Palette=Map<T.MeshStandardMaterial,T.MeshStandardMaterial>
+type Paint=T.MeshStandardMaterial|T.MeshStandardNodeMaterial
+type Palette=Map<Paint,Paint>
 function release(palette:Palette) {
   for(const paint of palette.values())paint.dispose()
   palette.clear()
@@ -86,6 +89,7 @@ export class ShipView {
   private readonly wheel:T.Object3D
   private readonly bodyPaint:Palette=new Map()
   private readonly kitPaint:Palette=new Map()
+  private library?:DeckLibrary
   private readonly fittings=new T.Group()
   private readonly weather=new T.Vector2()
   private readonly direction=new T.Vector3()
@@ -148,7 +152,7 @@ export class ShipView {
     const samples=new T.Group(),seen=new Set<string>()
     this.root.traverse(o=>{
       if(!(o instanceof T.Mesh)||!(o.material instanceof T.MeshStandardMaterial||o.material instanceof T.MeshStandardNodeMaterial))return
-      const path=o.material instanceof T.MeshStandardNodeMaterial
+      const path=o.material instanceof T.MeshStandardNodeMaterial&&o.material.positionNode
         ?o.material.positionNode===banners?'banner':'pennant'
         :o instanceof T.SkinnedMesh?'skin':'rigid'
       if(seen.has(path))return
@@ -182,6 +186,13 @@ export class ShipView {
     }
   }
 
+  bindDeck(library:DeckLibrary) {
+    if(this.library===library)return
+    this.library=library
+    release(this.kitPaint)
+    for(const group of [this.deck,this.hatch,this.fittings])this.finish(group,this.kitPaint,this.fortress)
+  }
+
   private finish(group:T.Object3D,palette:Palette,source?:T.Group) {
     group.traverse(o=>{
       if(!(o instanceof T.Mesh))return
@@ -195,7 +206,9 @@ export class ShipView {
         o.position.copy(next.position); o.quaternion.copy(next.quaternion); o.scale.copy(next.scale)
       }
       o.castShadow=o.receiveShadow=this.shadows
-      const m:T.MeshStandardMaterial=o.material
+      const m:Paint=this.library?.paints.get(o.material.name)??o.material
+      o.material=m
+      if(m.name==='study_pane')o.castShadow=false
       if(m.name==='deckwork'&&m.map){
         for(const tex of [m.map,m.normalMap,m.roughnessMap])if(tex)tex.anisotropy=4
       }
