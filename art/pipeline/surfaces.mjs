@@ -7,6 +7,7 @@ import sharp from 'sharp'
 import { TextureInfo } from '@gltf-transform/core'
 import { KHRTextureBasisu } from '@gltf-transform/extensions'
 import { listTextureInfoByMaterial } from '@gltf-transform/functions'
+import { skinBinder } from './skin.mjs'
 
 const exe = process.platform === 'win32' ? 'basisu.exe' : 'basisu'
 const basis = fileURLToPath(import.meta.resolve(`@gpu-tex-enc/basis/bin/${process.platform}-${process.arch}/${exe}`))
@@ -67,7 +68,11 @@ export async function bindBakes(doc, rawDir, lod, starfall, ship) {
   const dual = new Map()
   for (const mesh of doc.getRoot().listMeshes()) {
     for (const prim of mesh.listPrimitives()) {
-      const material = prim.getMaterial(), hasMask = !!prim.getAttribute('TEXCOORD_1')
+      const material = prim.getMaterial()
+      // The small eye and gill atlas uses identical charts. Reuse the accessor
+      // so WebGL shares the skin shader on first title and scope entry.
+      if (material.getName() === 'Tidefire') prim.setAttribute('TEXCOORD_1', prim.getAttribute('TEXCOORD_0'))
+      const hasMask = !!prim.getAttribute('TEXCOORD_1')
       if (dual.has(material) && dual.get(material) !== hasMask) {
         throw new Error(`${material.getName()} mixes single and dual UV layouts`)
       }
@@ -77,19 +82,25 @@ export async function bindBakes(doc, rawDir, lod, starfall, ship) {
   const dir = await mkdtemp(join(tmpdir(), 'leviathan-basis-'))
   try {
     const joinery = new Map()
+    const bindSkin = skinBinder(doc, rawDir, dir, lod, encode, packChannels)
     for (const material of doc.getRoot().listMaterials()) {
       const name = material.getName()
+      if (name.includes('@')) {
+        await bindSkin(material)
+        if (glow.has(material.getName())) material.setEmissiveFactor(glow.get(material.getName()))
+        continue
+      }
       // The embedded study maps are a single UV1 preview while the shared
       // repeating library streams. Never duplicate them per finish.
       const study = name.startsWith('study_')
-      const tiled = dual.get(material) && !study
+      const masked = dual.get(material) && !study
+      const tiled = masked && name !== 'Tidefire'
       const atlas = study ? 'joinery' : name
       const path = slot => join(rawDir, `${atlas}_${slot}.png`)
       async function texture(slot) {
         if (study && joinery.has(slot)) return joinery.get(slot)
         let limit = starfall ? (name === 'leaf' ? 512 : 2048) >> lod
           : [2048, slot === 'albedo' ? 512 : 256, 128][lod]
-        if (name === 'bulkhead') limit = [4096, 2048, 512][lod]
         if (name === 'captain') limit = [2048, 1024, 192][lod]
         if (ship && lod) {
           const accent = name === 'crystal' || name === 'Tidefire'
@@ -97,13 +108,15 @@ export async function bindBakes(doc, rawDir, lod, starfall, ship) {
           else if (accent) limit = slot === 'albedo' ? 256 : 128
           else if (slot !== 'albedo') limit = 192
         }
+        if (lod === 1 && name === 'pericardium') limit = 512
+        if (lod === 1 && name === 'Tidefire') limit = slot === 'albedo' ? 512 : 256
         if (study) limit = [slot === 'albedo' ? 1024 : 2048, slot === 'albedo' ? 512 : 192, 96][lod]
         // At 1K, ETC1S encoded a white block at the lip after Lanczos
         // downsampling. Mitchell keeps the lip colour on this albedo.
         const portrait = name === 'captain' && lod === 1 && slot === 'albedo'
         const image = slot === 'orm' ? await packChannels(path, limit, ['ao', 'roughness', 'metallic'])
           : await readMap(path(slot), limit, slot, portrait ? 'mitchell' : undefined)
-        const bytes = await encode(dir, image, slot, name === 'bulkhead', tiled && slot !== 'orm')
+        const bytes = await encode(dir, image, slot, false, tiled && slot !== 'orm')
         const map = doc.createTexture(`${atlas}_${slot}`).setImage(bytes).setMimeType('image/ktx2')
         if (study) joinery.set(slot, map)
         return map
@@ -122,7 +135,7 @@ export async function bindBakes(doc, rawDir, lod, starfall, ship) {
       for (const info of listTextureInfoByMaterial(material)) {
         const mask = info === material.getOcclusionTextureInfo() || info === material.getMetallicRoughnessTextureInfo()
         const wrap = tiled && !mask ? TextureInfo.WrapMode.REPEAT : TextureInfo.WrapMode.CLAMP_TO_EDGE
-        info.setTexCoord(study || (tiled && mask) ? 1 : 0).setWrapS(wrap).setWrapT(wrap)
+        info.setTexCoord(study || (masked && mask) ? 1 : 0).setWrapS(wrap).setWrapT(wrap)
       }
     }
   } finally {

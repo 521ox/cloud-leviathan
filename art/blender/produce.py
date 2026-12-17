@@ -256,7 +256,7 @@ def separate_projection(mesh):
 def bake(name,receiver):
     extent={'leaf':512,'filament':512,'crystal':512,'Tidefire':512,'pericardium':512,
             'hide_ventricle':1024,'ichor':1024,'gardens':1536}
-    width=args.size*2 if name=='bulkhead' else min(args.size,extent.get(name,args.size))
+    width=min(args.size,extent.get(name,1024 if domain in ('core','leviathan') else args.size))
     trees=receiver.active_material.node_tree
     node=trees.nodes.new('ShaderNodeTexImage')
     node.select=True;trees.nodes.active=node
@@ -276,6 +276,10 @@ def bake(name,receiver):
           'gardens':.067,'hide_ventricle':.058,'pericardium':.04,'ichor':.012}.get(name,.018)
     channels=[('albedo','EMIT'),('normal','NORMAL'),('roughness','ROUGHNESS'),('metallic','EMIT'),('ao','AO')]
     if name=='joinery':channels.extend([('wear','EMIT'),('soil','EMIT')])
+    if name in ('core','machinery','bulkhead','harness'):
+        channels=[('ao','AO'),('wear','EMIT'),('soil','EMIT')]
+    elif name in ('leviathan','hide_ventricle','ichor'):
+        channels=[('ao','AO'),('roughness','ROUGHNESS'),('metallic','EMIT')]
     for channel,kind in channels:
         for finish in finishes.values():finish.channel(channel)
         img=bpy.data.images.new(name+'_'+channel,width=width,height=width,float_buffer=True,alpha=False)
@@ -370,6 +374,9 @@ else:
     design=importlib.import_module(domain)
     workshop=Workshop(domain)
     design.build(workshop)
+    if domain in ('core','leviathan'):
+        import patina
+        patina.assign(workshop)
     if domain=='fortress':
         import grapple, salvage, studies
         grapple.build(workshop)

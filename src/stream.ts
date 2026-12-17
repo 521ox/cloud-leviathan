@@ -1,4 +1,4 @@
-import { Group, InstancedMesh, Matrix4, Mesh, Object3D, Scene, SkinnedMesh, Texture, type Material, type WebGPURenderer } from 'three/webgpu'
+import { Group, InstancedMesh, IntType, Matrix4, Mesh, Object3D, Scene, SkinnedMesh, Texture, type Material, type WebGPURenderer } from 'three/webgpu'
 import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js'
 import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js'
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
@@ -38,8 +38,10 @@ class Shelf {
   private readonly loader=new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)
   readonly used=new Set<Model>()
   private readonly idleLimit:number
+  private readonly webgl:boolean
   error:unknown
   constructor(renderer:WebGPURenderer,tier:Tier){
+    this.webgl='isWebGLBackend' in renderer.backend
     MeshoptDecoder.useWorkers(tier==='high'?2:1)
     this.loader.setKTX2Loader(this.ktx.detectSupport(renderer))
     this.idleLimit=tier==='high'?3:tier==='medium'?2:1
@@ -55,6 +57,12 @@ class Shelf {
       this.data.set(name,item)
       item.pending.then(gltf=>{
         if(this.data.get(name)!==item){free(gltf);return}
+        // Feed the packed joint bytes directly to the skin's uvec4 input.
+        // ANGLE otherwise specializes the byte-to-float conversion on first
+        // draw, after compileAsync has already warmed the distant programs.
+        if(this.webgl&&domain==='leviathan')gltf.scene.traverse(o=>{
+          if(o instanceof SkinnedMesh)o.geometry.attributes.skinIndex.gpuType=IntType
+        })
         item.result=gltf
       },error=>{if(this.data.get(name)===item)this.error=error})
       model=item
@@ -204,8 +212,11 @@ export class Stream {
     try{
       await this.bank.streamDeck(this.tier)
       if(this.deckState!==kit)return
-      await this.cinema.prepareExterior(this.bank.deck.programs(kit.result!.scene,this.tier))
+      const samples=this.bank.deck.programs(kit.result!.scene,this.tier)
+      this.actors.get(homeId)?.view.warmHarness(samples,this.bank.deck,this.tier)
+      await this.cinema.prepareExterior(samples)
       this.deckState='ready'
+      this.hold?.bindDeck(this.bank.deck)
     }catch(error){
       this.deckState='failed'
       this.bank.deck.dispose()
@@ -248,7 +259,9 @@ export class Stream {
     }
     const primary=this.actors.get(homeId)
     if(primary&&this.deckState==='idle'&&!game.ui.study)void this.prepareDeck(primary.kit)
-    if(this.deckState==='ready')for(const actor of this.actors.values())actor.view.bindDeck(this.bank.deck)
+    if(this.deckState==='ready')for(const actor of this.actors.values()){
+      actor.view.bindDeck(this.bank.deck,this.tier==='medium'&&actor===primary)
+    }
     if(primary&&(primary.kit!==previousDeck||(!this.props&&this.deckState==='ready'))){
       // The emissive wreck is absent from intact ships. Don't compile its
       // material synchronously on the frame a projectile destroys a module.
@@ -306,6 +319,7 @@ export class Stream {
       const core=this.bank.want('core',this.tier==='high'?0:1)
       if(!this.hold&&core.result){
         this.hold=new Hold(core.result.scene,()=>this.sound.heartbeat())
+        if(this.deckState==='ready')this.hold.bindDeck(this.bank.deck)
         this.preparing=true
         this.cinema.prepareInterior(this.hold.scene).then(()=>{this.preparing=false},error=>{this.bank.error=error})
       }

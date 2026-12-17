@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync } from 'node:fs'
+import { existsSync, statSync } from 'node:fs'
 import { NodeIO } from '@gltf-transform/core'
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions'
 import { MeshoptDecoder } from 'meshoptimizer'
@@ -74,10 +74,32 @@ for(const [name,nodes] of Object.entries(required))test(`${name} runtime contrac
     }
     if(name==='core'){
       assert.ok(root.listMaterials().some(m=>m.getName()==='hide_ventricle'&&m.getEmissiveFactor()[0]>0))
-      const wall=root.listMaterials().find(m=>m.getName()==='bulkhead')
-      const resolution=[4096,2048,512][lod]
-      for(const tex of [wall.getBaseColorTexture(),wall.getNormalTexture(),wall.getMetallicRoughnessTexture()]){
-        assert.deepEqual(tex.getSize(),[resolution,resolution])
+      if(!lod)assert.ok(statSync('public/models/core-lod0.glb').size<15_000_000)
+    }
+    if(name==='core'||name==='leviathan'){
+      const surfaces=root.listMaterials().map(m=>m.getName())
+      const required=name==='core'?['core@trim','core@dial','bulkhead@navy','machinery@brass','machinery@cast','hide_ventricle','ichor']
+        :['leviathan@bone','leviathan@scales','harness@brass','harness@cast','harness@trim']
+      for(const finish of required)assert.ok(surfaces.includes(finish),finish)
+      for(const node of root.listNodes())for(const p of node.getMesh()?.listPrimitives()??[]){
+        const m=p.getMaterial(), key=m.getName()
+        if(name==='leviathan'){
+          const joints=node.getSkin().listJoints().map(j=>j.getName())
+          assert.equal(joints.length,26)
+          jointOrder??=joints
+          assert.deepEqual(joints,jointOrder)
+          assert.ok(p.getAttribute('WEIGHTS_0')&&p.getAttribute('JOINTS_0'))
+        }
+        if(!required.includes(key))continue
+        assert.ok(p.getAttribute('TEXCOORD_1')&&p.getAttribute('COLOR_0'),key)
+        assert.equal(m.getOcclusionTextureInfo().getTexCoord(),1)
+        assert.equal(m.getNormalTextureInfo().getTexCoord(),0)
+        assert.equal(m.getBaseColorTextureInfo().getTexCoord(),0)
+        if(lod<2){
+          const organic=/@bone|@scales|hide_ventricle|ichor/.test(key)
+          assert.ok(m.getNormalTexture().getSize()[0]>=(organic?512:256),key)
+          assert.ok(m.getOcclusionTexture().getSize()[0]<=512,key)
+        }
       }
     }
     const extensions=root.listExtensionsRequired().map(e=>e.extensionName)
