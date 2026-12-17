@@ -1,6 +1,7 @@
 import { Matrix4, Vector3 } from 'three'
 import { clamp, type Frame, type Size } from '../space.ts'
 import type { Voyage } from './voyage.ts'
+import { poison, storm } from '../data/voyage.ts'
 
 export interface Island extends Frame {space:Size; pos:Vector3; name:string; mined:boolean; searched:boolean}
 function island(id:string,name:string,x:number,z:number,size:Size,azimuth=0):Island {
@@ -28,8 +29,8 @@ export class Region {
   storm=0
   poison=0
   weatherAt(a:Voyage['run']['home']){
-    this.storm=clamp01(1-Math.hypot(a.pos.x-30,a.pos.z+430)/230)
-    this.poison=clamp01(1-Math.hypot(a.pos.x+395,a.pos.z+165)/195)
+    this.storm=clamp01(1-Math.hypot(a.pos.x-storm.x,a.pos.z-storm.z)/storm.radius)
+    this.poison=clamp01(1-Math.hypot(a.pos.x-poison.x,a.pos.z-poison.z)/poison.radius)
   }
   get weather(){return this.poison>.32?'毒雾区':this.storm>.32?'雷暴区':'晴空'}
   chunks(g:Voyage){

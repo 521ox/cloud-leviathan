@@ -84,9 +84,10 @@ export function gunnery(g:Voyage){
 export function opponents(g:Voyage,dt:number){
   const a=g.run.home
   for(const b of g.run.foes){
+    if(b.stun>0){b.stun=Math.max(0,b.stun-dt);b.speed=0;continue}
     const dist=b.pos.distanceTo(a.pos)
     if(dist<194)b.awake=true
-    if(dist>455)b.awake=false
+    if(dist>455||g.run.diving)b.awake=false
     const hunt=b.awake&&!b.looted
     const turn=hunt?towards(b.pos,a.pos):Math.PI+Math.sin(g.run.clock/17)*1.4
     b.heading+=clamp(dt*1.3,1)*angleDelta(turn-b.heading)
@@ -106,6 +107,7 @@ export function impacts(g:Voyage,hits:Impact[]){
     const victim=g.run.ships.find(v=>v.id===hit.target)
     if(!victim)continue
     const player=victim===g.run.home
+    if(player&&victim.depth>=10)continue
     const damage=player?hit.damage*(1-Math.min(.48,victim.count('wall')*.08)):hit.damage
     victim.hull=clamp(victim.hull-damage);victim.hitAt=g.run.clock
     if(player)g.run.faults[3]=clamp(g.run.faults[3]+damage*1.7)

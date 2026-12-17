@@ -91,7 +91,7 @@ export class Effects {
   }
 
   combat({kind,point,owner}:CombatCue):void {
-    if(kind==='incoming'||kind==='loaded')return
+    if(kind==='incoming'||kind==='loaded'||kind==='ram'||kind==='dive'||kind==='overdrive')return
     const direction=up.clone(), physics=this.voyage?.physics
     if(physics&&(kind==='fire'||kind==='flak')){
       let nearest=Infinity

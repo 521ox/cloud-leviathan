@@ -25,6 +25,7 @@ export function instruments(g:GameView){
 }
 
 export interface Pilot {
+  campaign?:{canContinue:boolean;restart:()=>void}
   command:(action:Command)=>void
   module:(id:Part)=>void
   interact:(held:boolean)=>void
@@ -32,6 +33,8 @@ export interface Pilot {
   jump:()=>void
   speed:(step:number)=>void
   inspect:(view:number)=>void
+  quality:()=>void
+  mark:(point:{x:number;z:number}|null)=>void
 }
 
 export function snapshot(g:GameView){
@@ -41,6 +44,7 @@ export function snapshot(g:GameView){
   const destination=g.zipTarget
   const slot=g.run.home.loadout[g.ui.selected]
   return {
+    chart:g.chartOpen?g.run:null,depth:g.run.home.depth,boosted:g.run.boosted,charging:g.run.charging,used:g.run.used,clock:g.run.clock,
     paused:g.paused,ended:g.run.ended,victory:g.run.victory,mode:g.mode, flying:g.physics.flying,
     study:g.ui.study,shot:g.ui.shot,cleanFrame:g.ui.cleanFrame,
     gear:g.run.throttle,weather:g.region.weather,action:g.action,tip:g.tip,

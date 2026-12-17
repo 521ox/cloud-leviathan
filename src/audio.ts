@@ -345,6 +345,18 @@ export class Soundscape {
     const pan = cockpit?0:this.pan(cue.point)
     const v = cockpit?1:falloff(this.ear.distanceTo(cue.point))
     switch(cue.kind) {
+      case 'dive':
+        m.hit('air',2300,135,.72,1.8,0,0,.12)
+        m.hit('sine',220,46,.16,1.55)
+        break
+      case 'ram':
+        m.hit('triangle',58,160,.18,1.2)
+        m.hit('air',145,1750,.55,1.45,0,0,.24)
+        break
+      case 'overdrive':
+        m.hit('air',2200,300,.42,.28)
+        m.hit('sine',70,165,.18,1.6,0,.12)
+        break
       case 'fire':
         m.hit('sine',136,34,.24*v,.89,pan)
         m.hit('air',1300,120,.89*v,.65,pan)

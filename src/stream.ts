@@ -273,6 +273,9 @@ export class Stream {
     }
     if(game.inHold){this.hold!.update(game.holdClock,dt,game.run.faults[0]/100,game.task,game.progress,game.station);return}
     for(const a of this.actors.values())a.view.update(game,dt)
+    // The scope looks past our own horns and towers, even when firing astern.
+    const home=this.actors.get(homeId)
+    if(home)home.view.root.visible=game.mode!=='gun'
     if(this.treasure){
       const site=game.physics.flying?game.rope!.to:game.world
       this.treasure.visible=!game.ui.study&&site.id!==homeId

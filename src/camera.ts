@@ -140,7 +140,7 @@ export class CameraRig {
       const kick=this.motion.matches?0:impulse(t-this.firedAt,22)
       const hit=this.motion.matches?0:impulse(t-this.connectedAt,54)
       look.copy(g.aimPoint(g.target))
-      eye.copy(start).addScaledVector(look.clone().sub(start).normalize(),-5-.38*kick+.09*hit);eye.y+=3.7
+      eye.copy(start).addScaledVector(look.clone().sub(start).normalize(),2-.38*kick+.09*hit);eye.y+=2.2
       look.y+=eye.distanceTo(look)*(.011*kick-.0035*hit)
       fov=(aspect<1?42:28)+1.25*kick-.55*hit;near=.12
     }else if(g.mode==='sail'){

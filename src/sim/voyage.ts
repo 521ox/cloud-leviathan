@@ -12,13 +12,19 @@ import { navigate } from './navigation.ts'
 import { advanceRope, contact, interact, zip } from './crew.ts'
 import { place } from './building.ts'
 import type { VesselView } from './view.ts'
+import { chartRadius, islandRange, skills, type Skill } from '../data/voyage.ts'
+import { activate } from './leviathan.ts'
 
 export type Mode = 'sail' | 'walk' | 'build' | 'gun' | 'hold'
-export type Command = 'deck' | 'build' | 'act' | 'zip' | 'gun' | 'pause' | 'aim' | 'remove' | 'helm' | 'respawn' | 'continue' | 'reset'
+export type Command = Skill | 'chart' | 'deck' | 'build' | 'act' | 'zip' | 'gun' | 'pause' | 'aim' | 'remove' | 'helm' | 'respawn' | 'continue' | 'reset'
 
 export class Voyage {
   readonly physics:Physics
-  readonly run=new Campaign()
+  readonly run:Campaign
+  chartOpen=false
+  mark(point:Campaign['waypoint']){
+    if(this.chartOpen&&(!point||Math.hypot(point.x,point.z)<=chartRadius))this.run.waypoint=point
+  }
   readonly region=new Region()
   readonly ui=new Session()
   readonly combat=new Combat()
@@ -53,13 +59,15 @@ export class Voyage {
   }
   nearest(unmined=false){return this.region.nearest(this,unmined)}
   aimPoint(foe:VesselView){return aimPoint(this,foe)}
-  constructor(physics:Physics){
+  constructor(physics:Physics,run=new Campaign()){
+    this.run=run
+    this.region.weatherAt(run.home)
     this.physics=physics
     for(const s of this.run.ships){physics.add(s);s.sync(physics)}
     physics.add(holdFrame);physics.enter(homeId,new Vector3(0,0,2.1))
     this.region.chunks(this)
   }
-  get stopped(){return this.paused || this.run.ended || this.run.victory}
+  get stopped(){return this.chartOpen || this.paused || this.run.ended || this.run.victory}
   inspect(){
     const site=this.region.active.get('iris')!
     this.physics.add(site);this.physics.enter(site.id,new Vector3(0,0,6.4))
@@ -71,14 +79,18 @@ export class Voyage {
   get target(){return this.run.foes.filter(s=>!s.looted).sort((a,b)=>a.pos.distanceToSquared(this.run.home.pos)-b.pos.distanceToSquared(this.run.home.pos))[0]}
   get range(){const gun=this.run.home.mainGun;return gun.range+gun.watchBonus*this.run.home.count('watch')}
   get hookRange(){return 86+54*this.run.home.count('hook')}
-  get reload(){return Math.max(0,this.run.home.mainGun.reload-(this.run.clock-this.run.home.firedAt))}
+  get reload(){
+    const {home,clock,used}=this.run
+    const bonus=Math.max(0,Math.min(clock,used.overdrive+skills.overdrive.duration)-Math.max(home.firedAt,used.overdrive))
+    return Math.max(0,home.mainGun.reload-(clock-home.firedAt)-bonus)
+  }
   get nearHatch(){return this.aboard && this.physics.foot.length()<3.35}
   get zipTarget():Vessel|Island|undefined {
     const foe=this.target
     if(foe?.boardable && foe.pos.distanceTo(this.run.home.pos)<=boardRange) return foe
     if(this.mode==='gun')return
     const a=this.nearest()
-    if(a && a.pos.distanceTo(this.run.home.pos)<=145) return a
+    if(a && a.pos.distanceTo(this.run.home.pos)<=islandRange) return a
   }
   get focus(){
     if(!this.aboard)return this.world
@@ -124,6 +136,8 @@ export class Voyage {
     this.emit({kind:'mode'})
   }
   command(c:Command){
+    if(this.chartOpen){if(c==='chart'||c==='pause')this.chartOpen=false;return}
+    if(c==='chart'&&!this.stopped&&!this.ui.study&&!this.transition){this.chartOpen=true;return}
     if(c==='reset'){this.ui.offset={x:0,y:0};return}
     if(c==='pause'&&!this.run.ended&&!this.run.victory){this.paused=!this.paused;return}
     if(c==='continue'){this.run.victory=this.paused=false;return}
@@ -134,6 +148,7 @@ export class Voyage {
       this.physics.enter(homeId,new Vector3(0,0,2));this.changeMode('sail');return
     }
     if(this.stopped||this.physics.flying||this.transition)return
+    if(c==='dive'||c==='ram'||c==='overdrive'){activate(this,c);return}
     if(c==='act'){interact(this);return}
     if(c==='zip'&&!this.inHold){zip(this);return}
     if(!this.aboard)return

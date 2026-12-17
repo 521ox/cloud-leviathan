@@ -89,6 +89,17 @@ export class Plotter {
     c.globalAlpha=1;c.fillStyle=gold
     c.beginPath();c.moveTo(-5,22);c.lineTo(0,15);c.lineTo(5,22);c.fill()
     c.strokeStyle='#f2cf8d9e';c.beginPath();c.moveTo(-length/2,20);c.lineTo(-8,20);c.moveTo(length/2,20);c.lineTo(8,20);c.stroke()
+    const {waypoint,home}=this.game.run
+    if(waypoint){
+      const dx=waypoint.x-home.pos.x,dz=waypoint.z-home.pos.z,angle=Math.atan2(dx,-dz)-heading
+      const offset=Math.atan2(Math.sin(angle),Math.cos(angle))*deg
+      const x=Math.max(-.48,Math.min(.48,offset/125))*length
+      c.fillStyle=teal;c.font='bold 13px system-ui,sans-serif'
+      c.fillText('◆',x,24)
+      const arrow=offset< -3?'◀':offset>3?'▶':'↑'
+      const label=`${arrow} ${Math.round(azimuth(Math.atan2(dx,-dz)*deg))%360}° · ${Math.round(Math.hypot(dx,dz))} m`
+      c.fillStyle='#061620df';c.fillRect(-62,26,124,21);c.fillStyle=teal;c.fillText(label,0,41)
+    }
     c.restore()
   }
   private chart(){

@@ -1,4 +1,5 @@
 import type { Position } from './sim/view.ts'
+import type { Skill } from './data/voyage.ts'
 
 /** Emitted synchronously by the simulation, once per actual event. Positions are in world space. */
 export type CombatCue = Readonly<{
@@ -7,6 +8,6 @@ export type CombatCue = Readonly<{
   point:Position
   slot?:number
   joint?:boolean
-} & ({kind:'incoming';speed:number}|{kind:'fire'|'flak'|'impact'|'intercept'|'loaded'})>
+} & ({kind:Skill}|{kind:'incoming';speed:number}|{kind:'fire'|'flak'|'impact'|'intercept'|'loaded'})>
 
 export type SimEvent = CombatCue | {readonly kind:'mode'} | {readonly kind:'notice';readonly text:string;readonly seconds:number}

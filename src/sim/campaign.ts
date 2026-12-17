@@ -2,6 +2,7 @@ import { homeId, clamp } from '../space.ts'
 import { stations, service } from '../data/modules.ts'
 import { Vessel } from './vessel.ts'
 import { chart } from './world.ts'
+import { skills, type Skill } from '../data/voyage.ts'
 
 export class Campaign {
   readonly home=new Vessel(homeId,'破晓号',0,0)
@@ -9,6 +10,14 @@ export class Campaign {
   readonly ships=[this.home,...this.foes]
   readonly islands=chart()
   clock=0
+  waypoint:{x:number;z:number}|null=null
+  used={dive:-100,ram:-100,overdrive:-100}
+  remaining(id:Skill){return Math.max(0,this.used[id]+skills[id].duration-this.clock)}
+  cooldown(id:Skill){return Math.max(0,this.used[id]+skills[id].cooldown-this.clock)}
+  get diving(){return this.remaining('dive')>0}
+  ramSpent=false
+  get charging(){return !this.ramSpent&&this.remaining('ram')>0}
+  get boosted(){return this.remaining('overdrive')>0}
   throttle=0
   energy=88
   endurance=96
@@ -45,6 +54,7 @@ export class Campaign {
     this.energy=clamp(this.energy+service.energy)
   }
   respawn(){
+    this.used={dive:-100,ram:-100,overdrive:-100};this.home.depth=0
     this.ended=false;this.home.hull=this.energy=this.endurance=100;this.home.joint=0
     this.faults=stations.map(s=>s.respawn);this.home.pos.set(0,0,0);this.home.heading=0;this.home.speed=this.throttle=0
     this.steel=Math.max(this.steel,6);this.ore=Math.max(this.ore,20)

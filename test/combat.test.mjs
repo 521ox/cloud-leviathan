@@ -6,6 +6,9 @@ import { Vector3 } from 'three'
 import { Voyage } from '../src/sim/voyage.ts'
 import { at } from '../src/space.ts'
 import { cannon } from '../src/data/weapons.ts'
+import { save, restore, saveKey } from '../src/sim/save.ts'
+import { separate } from '../src/sim/leviathan.ts'
+import { chartRadius, seaRadius } from '../src/data/voyage.ts'
 
 // Resolve the bundler package's extensionless imports against its native WASM.
 const hooks=registerHooks({resolve(spec,context,next){
@@ -261,4 +264,163 @@ test('hatch waits for readiness; indoor battles tick at 10 Hz and repair uses he
   game.ready(true,true);tick(1)
   assert.equal(game.mode,'walk');assert.equal(physics.bound,home.id)
   assert.ok(Math.abs(game.run.clock-clock-game.holdClock)<1e-8)
+})
+
+function storage(){
+  const data=new Map()
+  return {getItem:k=>data.get(k)??null,setItem:(k,v)=>data.set(k,v),removeItem:k=>data.delete(k)}
+}
+
+test('a mid-flight checkpoint restores campaign, loadout and region on the home deck',t=>{
+  const {game,home,foe,tick}=scene(t),r=game.run,slot=storage()
+  game.command('act');tick(205)
+  game.command('build');game.select(1);game.module('wall');game.command('act');game.command('build')
+  game.command('chart');game.mark({x:215,z:-150});tick(90);game.command('chart')
+  r.islands[2].searched=true;r.repair(2)
+  foe.hull=42;foe.loadout[6]=null;foe.wrecks.add(6)
+  game.command('zip');tick(20)
+  assert.ok(game.physics.flying)
+  home.pos.set(1600,0,40);home.heading=.81
+  save(slot,r)
+  const restored=restore(slot)
+  assert.ok(restored)
+  const physics=Physics.create(),next=new Voyage(physics,restored)
+  t.after(()=>physics.dispose())
+  assert.equal(next.aboard,true);assert.equal(next.rope,null);assert.equal(next.physics.flying,false)
+  assert.equal(next.region.active.has('iris'),false)
+  assert.deepEqual([restored.home.pos.x,restored.home.heading,restored.home.loadout[1]],[1600,.81,'wall'])
+  assert.deepEqual([restored.ore,restored.steel,restored.faults,restored.quest],[r.ore,r.steel,r.faults,3])
+  assert.deepEqual([restored.islands[0].mined,restored.islands[0].searched,restored.islands[2].searched],[true,false,true])
+  assert.deepEqual([next.target.hull,next.target.cannon,next.target.wrecks.has(6)],[42,-1,true])
+  assert.deepEqual(restored.waypoint,{x:215,z:-150})
+})
+
+test('malformed, incompatible and corrupt saves are discarded as a unit',t=>{
+  const {game,tick}=scene(t),slot=storage()
+  tick(10);save(slot,game.run)
+  const good=JSON.parse(slot.getItem(saveKey))
+  slot.setItem('other','keep')
+  for(const raw of ['{',JSON.stringify({...good,version:2}),JSON.stringify({...good,faults:[0]}),
+    JSON.stringify({...good,ships:good.ships.map(s=>({...s,loadout:s.loadout.map(()=>'invalid')}))})]){
+    slot.setItem(saveKey,raw)
+    assert.equal(restore(slot),undefined);assert.equal(slot.getItem(saveKey),null)
+  }
+  assert.equal(slot.getItem('other'),'keep')
+})
+
+test('a boarding checkpoint keeps actual loot only; no free prizes or repeated rewards',t=>{
+  const {game,foe,physics,tick}=scene(t),r=game.run,slot=storage()
+  tick(1);physics.enter(foe.id,new Vector3(0,0,-1));game.changeMode('walk')
+  save(slot,r)
+  const before=restore(slot)
+  assert.deepEqual([before.spoils,before.foes[0].looted,before.plans],[0,false,0])
+  foe.looted=true;r.spoils=1;r.plans=2;save(slot,r)
+  const after=restore(slot)
+  assert.deepEqual([after.spoils,after.foes[0].looted,after.plans],[1,true,2])
+})
+
+test('all three hulls separate from coincident centres without free damage',t=>{
+  const {game,tick}=scene(t),ships=game.run.ships
+  for(const s of ships){s.pos.setScalar(0);s.firedAt=0;s.pose(0)}
+  tick(1)
+  for(const a of ships)for(const b of ships)if(a!==b){
+    assert.ok(Math.hypot(a.pos.x-b.pos.x,a.pos.z-b.pos.z)>=59.99)
+    assert.equal(a.hull,100)
+  }
+})
+
+test('full throttle against an oncoming ship keeps both sets of tusks clear and pushes the foe',t=>{
+  const {game,foe,home,tick}=scene(t)
+  foe.pos.set(0,0,-165);foe.pose(0);game.throttle(3)
+  for(let i=0;i<720;i++){
+    tick(1)
+    // Outermost animated jaw reach, measured from the skinned model.
+    assert.ok(at(home,0,-10,-45.1).z>at(foe,0,-10,-45.1).z)
+  }
+  assert.ok(foe.pos.z< -165);assert.equal(foe.hull,100)
+  foe.hull=50;assert.equal(game.zipTarget,foe)
+})
+
+test('a frontal ram from 125 m strikes at the same physical bow contact, before the skulls overlap',t=>{
+  const {game,foe,home,tick,cues}=scene(t)
+  foe.pos.set(0,0,-125);foe.pose(0);game.command('ram')
+  for(let i=0;i<144&&foe.hull===100;i++){
+    tick(1)
+    assert.ok(home.pos.z-foe.pos.z>90.2)
+  }
+  assert.equal(foe.hull,52);assert.ok(foe.stun>0)
+  assert.ok(home.pos.z-foe.pos.z<96)
+  assert.equal(cues('impact').filter(e=>e.target===foe.id).length,1)
+})
+
+test('opposing tails and parallel flanks clear; a sideways push does not spend a frontal hit',t=>{
+  const {game,home,foe}=scene(t)
+  foe.pos.set(0,0,132);separate(game)
+  assert.ok(foe.pos.z-home.pos.z>139)
+  foe.heading=home.heading;foe.pos.copy(home.pos);foe.pos.x+=60
+  game.command('ram');separate(game)
+  assert.ok(foe.pos.x-home.pos.x>64&&foe.pos.x-home.pos.x<75)
+  assert.equal(foe.hull,100);assert.equal(game.run.charging,true)
+  const third=game.run.foes[1]
+  for(const s of [home,foe,third]){s.heading=0;s.pos.set(2239,0,0)}
+  separate(game)
+  for(const a of game.run.ships){
+    assert.ok(a.pos.length()<=seaRadius+.001)
+    for(const b of game.run.ships)if(a!==b)assert.ok(Math.abs(a.pos.x-b.pos.x)>64)
+  }
+})
+
+test('the chart includes boardable outer islands even after looting and restores a rim waypoint exactly',t=>{
+  const {game,home,physics,tick}=scene(t),r=game.run,slot=storage()
+  const rim=r.islands.filter(i=>i.pos.length()>seaRadius&&i.pos.length()<=chartRadius)
+  assert.equal(rim.length,12)
+  const site=rim.find(i=>i.id==='isle7:0')
+  home.pos.copy(site.pos).setLength(2239.4);tick(1)
+  assert.equal(game.zipTarget.id,'isle6:0')
+  game.zipTarget.searched=true;assert.equal(game.zipTarget,site)
+  game.command('zip');tick(360);assert.equal(physics.bound,site.id)
+  physics.enter(site.id,new Vector3(0,0,-1));game.command('act');assert.equal(site.searched,true)
+  game.command('chart');const {x,z}=site.pos;game.mark({x,z});save(slot,r)
+  const next=restore(slot)
+  assert.deepEqual(next.waypoint,{x,z});assert.ok(next.islands.find(i=>i.id===site.id).searched)
+})
+
+test('diving evades an incoming salvo and breaks pursuit, with stamina and cooldown gates',t=>{
+  const {game,foe,home,cues,tick}=scene(t),r=game.run
+  foe.pos.set(0,0,-160);foe.pose(0);tick(1)
+  assert.equal(cues('incoming').length,1)
+  r.endurance=20;game.command('dive');assert.equal(r.diving,false)
+  r.endurance=80;game.command('dive');game.command('ram')
+  assert.equal(r.endurance,58);assert.equal(r.charging,false)
+  tick(210);assert.ok(home.pos.y< -14);assert.equal(foe.awake,false);assert.equal(home.hull,100)
+  tick(450);assert.ok(home.pos.y> -1)
+  game.command('dive');assert.equal(r.diving,false)
+  tick(810);game.command('dive');assert.equal(r.diving,true)
+})
+
+test('a charge damages only once at contact and stuns movement and gunnery',t=>{
+  const {game,foe,home,cues,tick}=scene(t),r=game.run
+  foe.pos.set(0,0,-99);foe.pose(0);foe.firedAt=-9
+  r.endurance=29;game.command('ram');assert.equal(r.charging,false)
+  r.endurance=80;game.command('ram');assert.equal(r.endurance,50)
+  tick(30);assert.ok(home.speed>45);assert.equal(foe.hull,100)
+  tick(90);assert.ok(foe.stun>0);assert.equal(foe.speed,0);assert.equal(foe.boardable,true)
+  game.command('ram');assert.equal(r.charging,false)
+  tick(220);assert.equal(foe.hull,52);assert.equal(cues('incoming').length,0)
+  tick(150);assert.equal(cues('incoming').length,1)
+})
+
+test('heart lever requires the hold; speed and reload gain expire while pressure and cooldown persist',t=>{
+  const {game,physics,home,tick}=scene(t),r=game.run
+  game.command('overdrive');assert.equal(r.boosted,false)
+  physics.enter('hold',new Vector3(0,4,9));game.changeMode('hold');game.command('overdrive')
+  assert.equal(r.boosted,true)
+  physics.enter(home.id,new Vector3(0,0,2));game.changeMode('sail');game.throttle(3)
+  game.command('gun');game.command('act');assert.ok(game.reload>3)
+  tick(150);assert.equal(game.reload,0);assert.ok(home.speed>27)
+  game.throttle(0);tick(2580)
+  assert.equal(r.boosted,false);assert.ok(r.faults[0]>=95&&r.faults[2]>76)
+  physics.enter('hold',new Vector3(0,4,9));game.changeMode('hold');game.command('overdrive')
+  assert.equal(r.boosted,false)
+  r.clock+=36;game.command('overdrive');assert.equal(r.boosted,true)
 })

@@ -4,14 +4,21 @@ import type { GameView } from './sim/view'
 import type { Command, Voyage } from './sim/voyage'
 import type { CameraRig } from './camera'
 import type { Plotter } from './plotter'
+import type { autosave } from './autosave'
 
-type Actions=Pick<Voyage,'command'|'adjustAim'|'module'|'select'|'portrait'|'throttle'|'update'>
+type Actions=Pick<Voyage,'command'|'adjustAim'|'module'|'select'|'portrait'|'throttle'|'update'|'mark'>
 const {clamp}=MathUtils
 const forward=(yaw:number)=>new Vector3(Math.sin(yaw),0,-Math.cos(yaw))
 const side=(yaw:number)=>new Vector3(Math.cos(yaw),0,Math.sin(yaw))
 const buttons:Record<string,Command>={Tab:'deck',KeyB:'build',KeyF:'gun',KeyQ:'zip',Escape:'pause',KeyR:'reset',KeyT:'aim'}
 
 export class Controls implements Pilot {
+  campaign?:ReturnType<typeof autosave>
+  mark:Pilot['mark']=point=>this.actions.mark(point)
+  quality=()=>{
+    if(this.campaign&&!this.campaign.flush()){alert('无法保存航程，请检查本地存储后再切换画质。');return}
+    location.hash=location.hash==='#eco'?'':'eco';location.reload()
+  }
   private readonly events=new AbortController()
   private pressed=new Set<string>()
   private x=0
@@ -40,12 +47,17 @@ export class Controls implements Pilot {
         if(e.code==='KeyR')this.inspect(game.ui.shot)
         return
       }
+      if(e.code==='KeyN'&&!e.repeat){this.command('chart');return}
+      if(game.chartOpen)return
       if(e.code==='Tab'&&!game.paused)e.preventDefault()
       if(e.repeat||game.stopped&&e.code!=='Escape')return
       if(game.stopped&&e.code==='Tab')return
       this.pressed.add(e.code)
       if(e.code==='Escape'&&(game.mode==='build'||game.mode==='gun')&&!game.paused)this.command(game.mode)
       else if(buttons[e.code])this.command(buttons[e.code])
+      else if(e.code==='KeyC')this.command('dive')
+      else if(e.code==='KeyV')this.command('ram')
+      else if(e.code==='KeyG')this.command('overdrive')
       else if(e.code==='KeyE')this.interact(true)
       else if(e.code==='Space'){e.preventDefault();this.jump()}
       else if(game.mode==='sail'&&(e.code==='KeyW'||e.code==='KeyS'))this.speed(e.code==='KeyW'?1:-1)
@@ -145,5 +157,5 @@ export class Controls implements Pilot {
     if(g.stopped)this.unlock()
     this.jumping=false
   }
-  dispose(){this.events.abort();this.unlock()}
+  dispose(){this.campaign?.dispose();this.events.abort();this.unlock()}
 }

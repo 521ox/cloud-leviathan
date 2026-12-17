@@ -5,6 +5,7 @@ import { aims, catalogue, parts, stations } from './data/modules'
 import type { Command } from './sim/voyage'
 import { gunLabel, hud, repairBar, speedReadout, useHud, type Info, type Pilot } from './hud'
 import './style.css'
+import { VoyageTools } from './atlas'
 
 function Identity(){return <div className="identity"><Crest/><div><h1>云海巨兽</h1><span>LEVIATHAN</span></div></div>}
 const chapters=['初航','筑垒','脉动','接舷','追猎','归航']
@@ -120,7 +121,9 @@ function Help({s,p}:{s:Info;p:Pilot}){
       <h3>猎杀与接舷</h3><p>F 操炮，T 切换舰体、主炮与关节，点击或按 E 发射。多门重炮依次齐射，防空机枪自动拦截。击伤关节、摧毁主炮或将舰体打到 55% 以下后，在 165 米内按 Q 接舷夺宝。</p>
       <div className="spec">{backend}　·　{tier&&tiers[tier]}画质　·　单机航程</div>
       <button className="subtle" aria-pressed={!muted} onClick={toggleSound}>游戏声音：{muted?'已关闭':'已开启'}（M）</button>
-      <button className="subtle" onClick={()=>{location.hash=location.hash==='#eco'?'':'eco';location.reload()}}>{location.hash==='#eco'?'恢复自适应画质':'切换流畅画质'}（重新开始）</button>
+      <button className="subtle" onClick={p.quality}>{location.hash==='#eco'?'恢复自适应画质':'切换流畅画质'}（重新加载）</button>
+      {p.campaign&&<button className="subtle" onClick={p.campaign.restart}>重新开始航程</button>}
+      <h3>航海图与巨兽</h3><p>N 或点雷达开关航海图。C 潜云避炮，V 向前冲撞破甲。动力舱内按 G 拉闸超频，航速和装填效率加倍，锅炉与齿轮故障加剧。</p>
     </>}
     <button className="primary" onClick={close}>{s.ended?'返回出发港':'继续航行'}</button>
   </dialog>
@@ -134,6 +137,7 @@ function Interface(){
     <nav>{['遗迹全景','古铜星仪','古树根系','石柱凿痕'].map((name,i)=><button key={name} aria-pressed={s.shot===i} onClick={()=>p.inspect(i)}>{name}</button>)}
       <button title="H 隐藏，点画面恢复" onClick={()=>p.inspect(-2)}>隐藏界面</button><button onClick={()=>p.inspect(-1)}>登岛探索</button></nav></section>
   return <div className={`overlay ${s.mode} ${s.transition?'transition':''}`}>
+    <VoyageTools s={s} p={p}/>
     <Readout s={s} p={p}/>
     {s.mode==='build'?<Builder s={s} p={p}/>:<>{s.mode!=='hold'&&<Status s={s} p={p}/>}<Commands s={s} p={p}/></>}
     {s.toast&&<div className="toast" role="status"><i className="diamond"/>{s.toast}</div>}
@@ -154,7 +158,7 @@ function Game(){
   },[])
   return <main><canvas id="sea" ref={canvas} aria-label="云海巨兽三维航行场景"/>
     <div className="shade" hidden={study}/><canvas id="plot" aria-hidden="true"/>
-    <div className="chart-case" hidden={!mode||mode==='build'||mode==='hold'||study}><canvas id="chart" aria-label="航海雷达"/><i/></div>
+    <div className="chart-case" hidden={!mode||mode==='build'||mode==='hold'||study}><canvas id="chart" aria-label="航海雷达"/><i/><button className="atlas-open" aria-label="打开航海图" onClick={()=>useHud.getState().pilot?.command('chart')}><span>海图 <kbd>N</kbd></span></button></div>
     <Interface/>
   </main>
 }

@@ -14,6 +14,7 @@ import { Contact } from './contact'
 import { performancePanel } from './performance'
 import { Soundscape } from './audio'
 import type { CombatCue } from './feedback'
+import { autosave, loadCampaign } from './autosave'
 
 // Measure the full game, including uploads, combat, animation and all passes.
 // Resist single-frame stalls and leave the HUD and canvas DPR at native scale.
@@ -39,8 +40,10 @@ export async function boot(canvas:HTMLCanvasElement){
   await renderer.init()
   const backend='isWebGPUBackend' in renderer.backend?'WebGPU':'WebGL 2'
   const scene=new Scene(),camera=new PerspectiveCamera(42,1,.25,3300)
-  const sim=new Voyage(Physics.create()),game:GameView=sim
-  if(new URLSearchParams(location.search).get('study')==='starfall')sim.inspect()
+  const study=new URLSearchParams(location.search).get('study')==='starfall'
+  const restored=study?undefined:loadCampaign()
+  const sim=new Voyage(Physics.create(),restored),game:GameView=sim
+  if(study)sim.inspect()
   const plot=new Plotter(game,camera)
   const rig=new CameraRig(game,camera)
   const pilot=new Controls(game,sim,rig,canvas,plot)
@@ -127,6 +130,7 @@ export async function boot(canvas:HTMLCanvasElement){
   }
   last=performance.now();tick(last)
   if(!dead){
+    if(!study)pilot.campaign=autosave(sim,!!restored)
     observer.observe(canvas)
     hud({status:'',stats:snapshot(game),pilot,tier,backend,muted,toggleSound})
   }

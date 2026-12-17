@@ -19,6 +19,8 @@ export class Vessel implements Frame {
   speed=0
   hull=100
   joint=0
+  stun=0
+  depth=0
   hitAt=-10
   firedAt=-10
   aimAt=new Vector3()
@@ -45,7 +47,7 @@ export class Vessel implements Frame {
   pose(t:number){
     const k=t*1.22+this.id.length
     const stride=Math.min(1,Math.abs(this.speed)/6)
-    this.pos.y=.34*Math.sin(k)+stride*.25*Math.sin(2.2*k)
+    this.pos.y=.34*Math.sin(k)+stride*.25*Math.sin(2.2*k)-this.depth
     this.matrix.compose(this.pos,new Quaternion().setFromEuler(new Euler(.012*Math.sin(k),-this.heading,.018*Math.cos(.79*k),'YXZ')),new Vector3(1,1,1))
   }
   sync(physics:Physics){
