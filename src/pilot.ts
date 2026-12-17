@@ -31,8 +31,11 @@ export class Controls implements Pilot {
   private unlockedAt=-Infinity
   private readonly g:GameView
   private readonly actions:Actions
-  constructor(game:GameView,actions:Actions,private readonly rig:CameraRig,canvas:HTMLCanvasElement,plot:Plotter){
+  constructor(game:GameView,actions:Actions,private readonly rig:CameraRig,canvas:HTMLCanvasElement,private readonly plot:Plotter){
     this.g=game;this.actions=actions;this.canvas=canvas
+  }
+  connect(){
+    const {g:game,actions,rig,canvas,plot}=this
     const signal=this.events.signal
     window.addEventListener('keydown',e=>{
       if(e.altKey||e.ctrlKey||e.metaKey)return

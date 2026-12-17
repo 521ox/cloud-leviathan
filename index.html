@@ -8,7 +8,16 @@
     <link rel="icon" href="./crest.svg"/>
   </head>
   <body style="margin:0;background:#0b1a23;color:#f2e7cd">
-    <div id="root"><div style="text-align:center;padding-top:40vh;letter-spacing:.36em">云海巨兽 · 破晓航线</div></div>
+    <style>
+      .departure{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:22px;background:radial-gradient(ellipse at 50% 60%,#22414a,#0b1e29 55%,#07111a);color:#efcd8e;font:600 14px system-ui;letter-spacing:.12em}
+      .departure strong{font:700 clamp(34px,6vw,72px) Dawn,serif;letter-spacing:.2em;padding-left:.2em;color:#fff4da}
+      .departure img{width:clamp(64px,12vh,118px)}
+      .departure label{display:flex;justify-content:space-between;width:min(78vw,380px);font-variant-numeric:tabular-nums}
+      .departure progress{width:min(78vw,380px);height:10px;accent-color:#efcd8e;margin-top:-12px}
+      @media(prefers-reduced-motion:no-preference){.departure img{animation:beacon 1.4s ease-in-out infinite alternate}}
+      @keyframes beacon{from{opacity:.55}to{opacity:1}}
+    </style>
+    <div id="root"><div class="departure" role="status"><img src="./crest.svg" alt=""><strong>云海巨兽</strong><label for="progress">载入航海引擎 <span>0%</span></label><progress id="progress" max="100" value="0"></progress></div></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

@@ -1,8 +1,8 @@
 import { PerspectiveCamera, Vector3 } from 'three/webgpu'
 import { at, cacheSite, homeId, slots } from './space'
 import type { CombatCue } from './feedback'
-import { catalogue, stations } from './data/modules'
 import { extraction, sentry } from './data/raid'
+import { building, catalogue, stations } from './data/modules'
 import type { GameView } from './sim/view'
 
 const tau=2*Math.PI, deg=180/Math.PI, ivory='#f6efd8', gold='#f7cf83', teal='#75e4db', red='#ff7359'
@@ -175,14 +175,33 @@ export class Plotter {
     c.fillStyle='#071923df';c.fillRect(left?0:-width,-16,width,26)
     c.fillStyle=tint;c.fillText(label,left?9:-9,2);c.restore()
   }
+  private beacon(point:Vector3,label:string){
+    const c=this.ctx,{x,y,front}=this.project(point.clone())
+    c.save();c.font='bold 13px system-ui,sans-serif';c.textAlign='center'
+    const half=c.measureText(label).width/2+14
+    const left=point.applyMatrix4(this.cam.matrixWorldInverse).x<0
+    const edge=!front||x<half+8||x>this.width-half-8
+    const px=edge?(left?half+8:this.width-half-8):x
+    const py=edge?this.height*.49:Math.max(90,Math.min(this.height*.64,y-34))
+    c.translate(px,py);c.shadowColor='#03121d';c.shadowBlur=6
+    c.fillStyle='#082634ee';c.fillRect(-half,-14,half*2,28)
+    c.strokeStyle=teal;c.lineWidth=1.5;c.strokeRect(-half,-14,half*2,28)
+    c.fillStyle=ivory;c.fillText(label,0,5)
+    c.fillStyle=teal;c.beginPath()
+    if(edge){c.scale(left?-1:1,1);c.moveTo(half,-6);c.lineTo(half+7,0);c.lineTo(half,6)}
+    else{c.moveTo(-6,14);c.lineTo(0,22);c.lineTo(6,14)}
+    c.fill();c.restore()
+  }
   private serviceMarkers(){
     const g=this.game,upper=g.physics.foot.y>2
+    const priority=g.station>=0?g.station:g.run.services&&!g.run.taskName?-1:g.run.faults.indexOf(Math.max(...g.run.faults))
     stations.forEach((s,i)=>{
-      if(g.station>=0?i!==g.station:upper!==(s.y>0))return
+      if(priority>=0?i!==priority:upper!==(s.y>0))return
       const markerHeight=this.width<=420&&i===g.station?1.52:1.99
       const point=new Vector3(s.x,s.y+markerHeight,s.z+(i===0?.73:.26))
-      const tint=i===g.station?teal:g.run.faults[i]>70?red:gold
-      this.waypoint(point,s.name,tint)
+      const tint=i===priority?teal:g.run.faults[i]>70?red:gold
+      const name=i===priority&&g.station<0?`${s.y?'上层':'下层'} · ${s.name}`:s.name
+      this.waypoint(point,name,tint)
     })
   }
   private raidMarkers(raid:NonNullable<GameView['raid']>){
@@ -202,11 +221,18 @@ export class Plotter {
   private build(){
     const g=this.game,c=this.ctx
     this.points=[]
+    const foot=g.physics.foot
+    const recommended=g.run.built||g.ui.selected>=0&&!g.run.home.loadout[g.ui.selected]?-1:
+      slots.findIndex(({x,z},i)=>!g.run.home.loadout[i]&&(Math.abs(foot.x-x)>=building.clearance||Math.abs(foot.z-z)>=building.clearance))
     slots.forEach(({x,z},i)=>{
       const part=g.run.home.loadout[i], selected=g.ui.selected===i
       const p=this.project(at(g.run.home,x,part?Math.min(3,catalogue[part].h):.18,z))
       this.points.push({x:p.x,y:p.y,index:i})
       c.save();c.translate(p.x,p.y)
+      if(i===recommended){
+        c.strokeStyle=gold;c.lineWidth=3;c.shadowBlur=8;c.shadowColor=gold
+        c.beginPath();c.arc(0,0,Math.min(24,Math.max(13,this.height*.032)),0,tau);c.stroke()
+      }
       c.strokeStyle=selected?gold:part?'#e7dabcaa':teal;c.fillStyle=selected?'#98722de8':'#071823b8';c.lineWidth=selected?2.5:1.5
       const r=Math.max(9,Math.min(this.width*.033,this.height*.024,19));c.rotate(Math.PI/4);c.fillRect(-r*.74,-r*.74,r*1.48,r*1.48);c.strokeRect(-r*.74,-r*.74,r*1.48,r*1.48);c.rotate(-Math.PI/4)
       c.font=part?'bold 12px sans-serif':'bold 18px sans-serif';c.textAlign='center';c.fillStyle=part?ivory:teal;c.fillText(part?String(i+1):'+',0,part?4:6);c.restore()
@@ -228,13 +254,18 @@ export class Plotter {
     if(g.raid){this.raidMarkers(g.raid);return}
     if(!g.aboard){if(!g.recovered)this.flag(at(g.world,cacheSite.x,1.58,cacheSite.z),'图纸宝箱',gold);return}
     if(g.mode==='walk'){
-      if(!g.nearHatch)this.flag(at(g.run.home,0,1,0),'动力舱',teal)
+      if(!g.run.services||g.run.taskName)this.beacon(at(g.run.home,0,1,0),g.nearHatch?'进入动力舱':'中央舱门')
+      else if(!g.nearHatch)this.flag(at(g.run.home,0,1,0),'动力舱',teal)
       this.flag(at(g.run.home,0,2.7,-16),'驾驶台',gold);return
     }
     const foe=g.target
     if(g.mode==='gun'&&foe){this.flag(at(foe,0,12,0),foe.name,red);return}
     const island=g.nearest(true)??g.nearest()
-    if(island){const d=Math.round(island.pos.distanceTo(g.run.home.pos));this.flag(at(island,0,16,0),`${island.name}  ·  ${d} m`,gold)}
+    if(island){
+      const d=island.pos.distanceTo(g.run.home.pos),ready=!island.mined&&!g.rope&&d<=g.hookRange
+      if(ready&&!g.run.mined&&!foe?.awake)this.beacon(at(island,0,12,0),`${island.name} · 采集矿石`)
+      else this.flag(at(island,0,16,0),`${island.name}  ·  ${Math.round(d)} m`,ready?teal:gold)
+    }
     if(foe&&foe.pos.distanceTo(g.run.home.pos)<410)this.flag(at(foe,0,20,0),`${foe.name}  ·  ${Math.round(foe.pos.distanceTo(g.run.home.pos))} m`,red)
   }
 }

@@ -43,8 +43,13 @@ export function snapshot(g:GameView){
   const focus=g.focus
   const destination=g.zipTarget
   const slot=g.run.home.loadout[g.ui.selected]
+  const mine=g.aboard&&!g.rope?g.nearest(true):undefined
   return {
     chart:g.chartOpen?g.run:null,depth:g.run.home.depth,boosted:g.run.boosted,charging:g.run.charging,used:g.run.used,clock:g.run.clock,
+    mining:!!g.rope?.mine,canMine:!!mine&&mine.pos.distanceTo(g.run.home.pos)<=g.hookRange,
+    firstBuild:!g.run.built,firstService:!g.run.services,firstRaid:!g.run.spoils,fault:g.run.taskName,
+    armed:g.run.home.cannon>=0,locked:!!document.pointerLockElement,
+    worst:g.run.faults.indexOf(Math.max(...g.run.faults)),
     paused:g.paused,ended:g.run.ended,victory:g.run.victory,mode:g.mode, flying:g.physics.flying,
     study:g.ui.study,shot:g.ui.shot,cleanFrame:g.ui.cleanFrame,
     gear:g.run.throttle,weather:g.region.weather,action:g.action,tip:g.tip,
@@ -63,6 +68,6 @@ export function snapshot(g:GameView){
   }
 }
 export type Info=ReturnType<typeof snapshot>
-type UI={status:string; failure:boolean; pilot?:Pilot; stats?:Info; tier?:Tier; backend?:string; muted:boolean; toggleSound?:()=>void}
-export const useHud=create<UI>(()=>({status:'装载航海图',failure:false,muted:false}))
+type UI={status:string; progress:number; launch?:()=>void; failure:boolean; pilot?:Pilot; stats?:Info; tier?:Tier; backend?:string; muted:boolean; toggleSound?:()=>void}
+export const useHud=create<UI>(()=>({status:'载入航海引擎',progress:0,failure:false,muted:false}))
 export const hud=useHud.setState

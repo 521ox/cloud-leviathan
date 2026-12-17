@@ -8,6 +8,9 @@ import './style.css'
 import { VoyageTools } from './atlas'
 import { escapeTime } from './data/raid'
 import { RaidHud } from './raid-hud'
+import { Departure, SoundButton, Title } from './departure'
+import './voyage.css'
+import { Guidance, highlight } from './guidance'
 
 function Identity(){return <div className="identity"><Crest/><div><h1>云海巨兽</h1><span>LEVIATHAN</span></div></div>}
 const chapters=['初航','筑垒','脉动','接舷','追猎','归航']
@@ -19,6 +22,7 @@ function Readout({s,p}:{s:Info;p:Pilot}){
     <header><Identity/>
       <div className="resources">
         <div title="原矿"><Icon name="ore"/>{s.ore}</div><div title="钢材"><Icon name="steel"/>{s.steel}</div><div title="古代图纸"><Icon name="plan"/>{s.plans}</div>
+        <SoundButton/>
         <button title="设置与航行手册" aria-label="设置与航行手册" onClick={()=>p.command('pause')}><Icon name="settings"/></button>
       </div>
     </header>
@@ -54,12 +58,13 @@ function Builder({s,p}:{s:Info;p:Pilot}){
   const possible=s.ore>=cfg.ore&&s.steel>=cfg.steel&&s.plans>=cfg.plans
   return <section className="blueprints panel">
     <div className="section-title"><h2>要塞蓝图</h2><button aria-label="退出建造" onClick={()=>p.command('build')}><Icon name="close"/></button></div>
+    {s.firstBuild&&<div className="build-guide">① 选模块　→　② 点甲板空锚点</div>}
     <div className="catalogue">{parts.map(key=><button key={key} aria-label={catalogue[key].name} aria-pressed={s.part===key} onClick={()=>p.module(key)}>
       <Icon name={key}/><span>{catalogue[key].name}</span><span className="short">{tileNames[key]}</span>
     </button>)}</div>
     <div className="cost"><b>{s.slot?`已建 · ${cfg.name}`:cfg.name}</b><span><Icon name="ore"/>{cfg.ore}</span><span><Icon name="steel"/>{cfg.steel}</span>{cfg.plans>0&&<span><Icon name="plan"/>{cfg.plans}</span>}<small>{cfg.mass} t</small></div>
     <p>{cfg.effect}</p>
-    <button className="primary" disabled={s.selected<0||!s.slot&&!possible} onClick={()=>p.command(s.slot?'remove':'act')}>{s.selected<0?'点选背甲锚点':s.slot?`拆除 ${cfg.name}`:!possible?'材料或图纸不足':`建造于 ${s.selected+1} 号锚点`}</button>
+    <button className="primary" disabled={s.selected<0||!s.slot&&!possible} onClick={()=>p.command(s.slot?'remove':'act')}>{s.selected<0?'点选背甲锚点':s.slot?`拆除 ${cfg.name}`:!possible?'材料或图纸不足':<><kbd>E</kbd>建造于 {s.selected+1} 号锚点</>}</button>
   </section>
 }
 
@@ -78,14 +83,10 @@ function Joystick({p}:{p:Pilot}){
 
 function Commands({s,p}:{s:Info;p:Pilot}){
   const {mode}=s,walk=mode==='walk',gun=mode==='gun',hold=mode==='hold'
-  let hint=s.tip
-  if(hold&&s.station>=0&&!s.transition)hint='按住下方扳手或 E 键检修'
-  if(!hold&&s.docked&&!s.flying&&s.engaged&&s.weak&&!s.transition){
-    hint=s.boardReady?'选择「接舷夺宝」登舰':s.canZip?'滑索通往岛屿 · 靠近敌舰后接舷':'靠近敌舰后使用接舷索道'
-  }
+  const hot=highlight(s)
   const button=(action:Command,icon:string,label:string,key:string,accent=false,extra='')=>{
     const interact=action==='act'
-    return <button key={action} className={`command ${accent?'accent ':''}${extra}`} title={`${label} [${key}]`} aria-label={label}
+    return <button key={action} className={`command ${hot===action?'accent beacon ':!hot&&accent?'accent ':''}${extra}`} title={label} aria-label={label}
       onPointerDown={interact?e=>{e.currentTarget.setPointerCapture(e.pointerId);p.interact(true)}:undefined}
       onLostPointerCapture={interact?()=>p.interact(false):undefined}
       onKeyDown={interact?e=>{if((e.key===' '||e.key==='Enter')&&!e.repeat){e.stopPropagation();p.interact(true)}}:undefined}
@@ -95,7 +96,7 @@ function Commands({s,p}:{s:Info;p:Pilot}){
     </button>
   }
   return <>
-    {!s.flying&&<Joystick p={p}/>}
+    {!s.flying&&!gun&&<Joystick p={p}/>}
     {gun&&<div className="scope" aria-hidden="true"><i/><b/></div>}
     {!s.flying&&<nav className="actions" aria-label="舰长指令">
       {s.docked&&button('deck',walk?'helm':'deck',walk?'宏观掌舵':'甲板漫游','Tab')}
@@ -106,7 +107,7 @@ function Commands({s,p}:{s:Info;p:Pilot}){
       {!hold&&!s.raid?.seconds&&(!gun||s.boardReady)&&s.action!=='返回母舰'&&button('zip','zip',s.zipName,'Q',false,s.canZip?'ready':'')}
       {walk&&<button className="jump" title="跳跃" onClick={p.jump}><Icon name="jump"/></button>}
     </nav>}
-    <div className="hint">{hint||<><kbd>W</kbd><kbd>S</kbd> 步速 <i/><kbd>A</kbd><kbd>D</kbd> 转向 <i/> 拖动环视</>}</div>
+    <Guidance s={s}/>
   </>
 }
 
@@ -118,24 +119,24 @@ function Help({s,p}:{s:Info;p:Pilot}){
   return <dialog ref={ref} className="panel guide" onCancel={e=>{e.preventDefault();close()}}>
     <div className="section-title"><h2>{s.ended?'巨兽失去动力':s.victory?'航路已打通':'航行手册'}</h2>{!s.ended&&<button aria-label="关闭" onClick={close}><Icon name="close"/></button>}</div>
     {s.ended?<p>救援队将把巨兽拖回曙光群岛，已收集的材料和蓝图会保留。</p>:s.victory?<p>两座掠夺者要塞均已攻破，古代图纸已入库。你可以继续探索浮空群岛。</p>:<>
-      <h3>航行与采集</h3><p>W / S 加减档，A / D 转向，空格停船。单击画面锁定鼠标环视，Esc 释放，滚轮缩放，R 复位。触屏用左侧摇杆，拖动环视，双指缩放。靠近岛屿按 E 采矿，145 米内按 Q 登岛。</p>
-      <h3>建造与维护</h3><p>B 选择模块，再点甲板锚点建造。Tab 切换甲板与掌舵视角。WASD 行走，Shift 奔跑，空格跳跃。在破晓号中央舱门按 E 进舱，靠近设备长按 E 检修。进舱后战斗仍在继续，留意来袭警报。</p>
-      <h3>猎杀与接舷</h3><p>F 操炮，T 切换舰体、主炮与关节，点击或按 E 发射。多门重炮依次齐射，防空机枪自动拦截。击伤关节、摧毁主炮或将舰体打到 55% 以下后，在 165 米内按 Q 接舷夺宝。</p>
-      <p>避开警戒炮红圈，在敌舰中央舱门按 E 潜入，沿斜坡下行，靠近心脏按 E 过载。{escapeTime} 秒内原路上楼，按 E 返回甲板，冲到舰尾按 Q 滑索撤回破晓号，落地后获得战利品。</p>
+      <h3>航行与采集</h3><p><span className="desktop">W / S 加减档，A / D 转向，空格停船。单击画面锁定鼠标环视，Esc 释放，滚轮缩放，R 复位。靠近岛屿按 E 采矿，145 米内按 Q 登岛。</span><span className="gesture">左侧摇杆上下调档、左右转向。拖动环视，双指缩放。靠近岛屿点按采集矿石，145 米内可滑索登岛。</span></p>
+      <h3>建造与维护</h3><p><span className="desktop">B 打开建造，选模块后点甲板锚点。Tab 切换甲板与掌舵视角。WASD 行走，Shift 奔跑，空格跳跃。在中央舱门按 E 进舱，靠近设备长按 E 检修。</span><span className="gesture">点要塞建造，选模块后点甲板锚点。切到甲板漫游，用摇杆走到中央舱门，点按进舱。靠近设备长按扳手检修。</span>进舱后战斗仍在继续，留意来袭警报。</p>
+      <h3>猎杀与接舷</h3><p><span className="desktop">F 操炮，T 切换舰体、主炮与关节，点击或按 E 发射。</span><span className="gesture">点操控主炮，点部位名称切换弱点，拖动瞄准，点按画面发射。</span>多门重炮依次齐射，防空机枪自动拦截。击伤关节、摧毁主炮或将舰体打到 55% 以下后，在 165 米内<span className="desktop">按 Q </span>接舷夺宝。</p>
+      <p>避开警戒炮红圈，<span className="desktop">在敌舰中央舱门按 E 潜入，沿斜坡下行，靠近心脏按 E 过载。{escapeTime} 秒内原路上楼，按 E 返回甲板，冲到舰尾按 Q 撤离。</span><span className="gesture">到中央舱门点「潜入敌舱」，沿斜坡下行，靠近后点「过载心脏」。{escapeTime} 秒内原路上楼，点「返回甲板」，冲到舰尾点「返回母舰」。</span>落地后获得战利品。</p>
+      <h3>航海图与巨兽</h3><p><span className="desktop">按 N 或</span>点雷达打开航海图。<span className="desktop">按 C </span>潜云避炮，<span className="desktop">按 V </span>向前冲撞破甲。仅在破晓号动力舱可<span className="desktop">按 G </span>拉闸超频，航速和装填效率加倍，锅炉与齿轮故障加剧。</p>
       <div className="spec">{backend}　·　{tier&&tiers[tier]}画质　·　单机航程</div>
-      <button className="subtle" aria-pressed={!muted} onClick={toggleSound}>游戏声音：{muted?'已关闭':'已开启'}（M）</button>
+      <button className="subtle" aria-pressed={!muted} onClick={toggleSound}>游戏声音：{muted?'已关闭':'已开启'}<span className="desktop">（M）</span></button>
       <button className="subtle" onClick={p.quality}>{location.hash==='#eco'?'恢复自适应画质':'切换流畅画质'}（重新加载）</button>
       {p.campaign&&<button className="subtle" onClick={p.campaign.restart}>重新开始航程</button>}
-      <h3>航海图与巨兽</h3><p>N 或点雷达开关航海图。C 潜云避炮，V 向前冲撞破甲。仅在破晓号动力舱内可按 G 拉闸超频，航速和装填效率加倍，锅炉与齿轮故障加剧。</p>
     </>}
     <button className="primary" onClick={close}>{s.ended?'返回出发港':'继续航行'}</button>
   </dialog>
 }
 
 function Interface(){
-  const {stats:s,pilot:p,status,failure}=useHud()
-  if(!s||!p||failure)return <div className="boot"><Identity/><div className="boottext" role="status">{status}</div>
-    {failure?<button className="primary" onClick={()=>{location.hash='webgl2';location.reload()}}>以 WebGL 2 重新启动</button>:<div className="loading"/>}</div>
+  const {stats:s,pilot:p,launch,failure}=useHud()
+  if(!s||!p||failure)return <Departure/>
+  if(launch)return <Title p={p} launch={launch}/>
   if(s.study)return s.cleanFrame?null:<section className="study"><header><Identity/><span>星陨遗迹</span></header>
     <nav>{['遗迹全景','古铜星仪','古树根系','石柱凿痕'].map((name,i)=><button key={name} aria-pressed={s.shot===i} onClick={()=>p.inspect(i)}>{name}</button>)}
       <button title="H 隐藏，点画面恢复" onClick={()=>p.inspect(-2)}>隐藏界面</button><button onClick={()=>p.inspect(-1)}>登岛探索</button></nav></section>
@@ -150,7 +151,7 @@ function Interface(){
 }
 function Game(){
   const canvas=useRef<HTMLCanvasElement>(null)
-  const mode=useHud(s=>s.stats?.mode)
+  const mode=useHud(s=>s.launch?undefined:s.stats?.mode)
   const study=useHud(s=>s.stats?.study)
   useEffect(()=>{
     let dispose:(()=>void)|undefined

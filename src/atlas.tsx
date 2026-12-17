@@ -76,7 +76,7 @@ export function VoyageTools({s,p}:{s:Info;p:Pilot}){
     const skill=skills[id],age=s.clock-s.used[id]
     const active=id==='ram'?s.charging:age<skill.duration
     const wait=Math.ceil((active?skill.duration:skill.cooldown)-age)
-    return <button data-active={active} onClick={()=>p.command(id)} title={`${skill.name} [${skill.key}]`}>
+    return <button data-active={active} onClick={()=>p.command(id)} title={skill.name}>
       <kbd>{skill.key}</kbd>{skill.name}<small>{wait>0?`${active?'剩余':'冷却'} ${wait}s`:skill.cost?`${skill.cost} 体力`:'拉闸'}</small>
     </button>
   }

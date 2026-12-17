@@ -42,6 +42,8 @@ export class CameraRig {
   private zoom=1
   private orbitX=0
   private orbitY=0
+  private previewTime=0
+  private reveal=0
   private readonly motion=matchMedia('(prefers-reduced-motion: reduce)')
   yaw=0
 
@@ -99,7 +101,7 @@ export class CameraRig {
     else if(this.distance>105)this.close=false
     return this.close
   }
-  view(dt:number,w:number,h:number){
+  view(dt:number,w:number,h:number,preview=false){
     const g=this.g,cam=this.camera,aspect=w/h,p=g.physics.worldFoot,t=g.run.clock
     const blend=this.motion.matches?1:1-Math.exp(-32*dt)
     this.heading+=(this.targetHeading-this.heading)*blend
@@ -150,12 +152,18 @@ export class CameraRig {
       look.y+=eye.distanceTo(look)*(.011*kick-.0035*hit)
       fov=(aspect<1?42:28)+1.25*kick-.55*hit;near=.12
     }else if(g.mode==='sail'){
-      const angle=this.orbit-g.run.home.heading+(aspect<1?.37:0)
-      const distance=this.distance*(aspect<1?Math.min(2.15,.76/aspect):1)
+      if(preview){this.reveal=1;if(!this.motion.matches)this.previewTime+=dt}
+      else this.reveal=this.motion.matches?0:Math.max(0,this.reveal-dt*.74)
+      const mix=this.reveal*this.reveal*(3-2*this.reveal),phase=this.previewTime*.065
+      const wide=aspect>=1.15
+      const angle=this.orbit-g.run.home.heading+(aspect<1?.37:0)+mix*(.51+.46*Math.sin(phase))
+      const distance=this.distance*(aspect<1?Math.min(2.15,.76/aspect):1)*(1+mix*(wide?Math.max(-.12,1.68/aspect-1):.04))
+      const elevation=this.height+mix*(.065*Math.cos(phase)-.06)
+      shiftX=wide?w*.16*mix:0;shiftY=wide?0:-h*.03*mix
       const step=g.run.home.speed*.009*Math.sin(t*2.51)
       const sway=this.motion.matches?0:step
       look.copy(g.run.home.pos).addScaledVector(forward(g.run.home.heading),aspect<1?-4:-2);look.y+=-6+sway
-      eye.copy(look).add(new Vector3(Math.sin(angle)*Math.cos(this.height),Math.sin(this.height),Math.cos(angle)*Math.cos(this.height)).multiplyScalar(distance))
+      eye.copy(look).add(new Vector3(Math.sin(angle)*Math.cos(elevation),Math.sin(elevation),Math.cos(angle)*Math.cos(elevation)).multiplyScalar(distance))
       eye.y+=sway*1.8;fov=aspect<1?63:42
     }else{
       const base=g.physics.foot.clone();base.y+=1.44
@@ -169,6 +177,7 @@ export class CameraRig {
       this.yaw=Math.atan2(look.x-eye.x,eye.z-look.z)
       eye.applyMatrix4(g.world.matrix);look.applyMatrix4(g.world.matrix);fov=aspect<1?75:64;near=.12
     }
+    if(g.mode!=='sail')this.reveal=0
     if(this.motion.matches)this.panTime=0
     else if((g.aboard||g.inHold)&&!g.physics.flying&&!g.ui.study&&g.mode!=='build'){
       const age=t-this.damagedAt

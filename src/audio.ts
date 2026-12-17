@@ -159,6 +159,7 @@ export class Soundscape {
   constructor() {
     const signal = this.listeners.signal
     window.addEventListener('pointerdown',this.unlock,{capture:true,signal})
+    window.addEventListener('click',this.unlock,{capture:true,signal})
     window.addEventListener('keydown',this.unlock,{capture:true,signal})
     document.addEventListener('visibilitychange',this.gate,{signal})
   }

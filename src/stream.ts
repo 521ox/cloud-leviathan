@@ -118,10 +118,12 @@ export class Stream {
     private readonly reportReady:(indoor:boolean,outdoor:boolean)=>void){
     this.bank=new Shelf(renderer,tier);this.outside=scene;this.tier=tier
   }
-  async initial(study:boolean){
+  async initial(study:boolean,loaded:(count:number,total:number)=>void){
     const first=[this.bank.want('leviathan',1),this.bank.want('fortress',1),this.bank.want('islands',2)]
     if(study)first.push(this.bank.want('starfall',this.shrineDetail))
-    await Promise.all(first.map(m=>m.pending))
+    let count=0
+    loaded(count,first.length)
+    await Promise.all(first.map(m=>m.pending.then(()=>loaded(++count,first.length))))
   }
   private prepare(model:Model,root:Object3D){
     model.prepared=false
