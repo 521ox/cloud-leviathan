@@ -1,6 +1,7 @@
 import { compactPrimitive, weldPrimitive } from '@gltf-transform/functions'
 import { MeshoptSimplifier } from 'meshoptimizer'
 import { Triangle, Vector3 } from 'three'
+import { projectHide } from './skin.mjs'
 
 // Seed with coincident positions for whole leaves, or split Blender vertices
 // to follow chart connectivity without joining across UV/normal seams.
@@ -68,6 +69,9 @@ function transferCharts(prim, result) {
     for (let i = 0; i < map.length; i++) {
       for (let j = 0; j < size; j++) values[i * size + j] = data[map[i] * size + j]
     }
+    if (semantic === 'TEXCOORD_0' && prim.getAttribute('JOINTS_0')) {
+      projectHide(prim.getMaterial().getName(), positions, data, result, values)
+    }
     prim.setAttribute(semantic, attr.clone().setArray(values))
   }
   prim.setIndices(null)
@@ -95,6 +99,9 @@ function simplifySolid(prim, lod, starfall, ship, pivot) {
   const uv = (prim.getAttribute('TEXCOORD_1') ?? prim.getAttribute('TEXCOORD_0')).getArray()
   const medium = lod === 1
   const surface = prim.getMaterial().getName()
+  // The open grating and dial markings are silhouette geometry at walking
+  // distance on medium. Preserve their thin strips and the bent trim lanes.
+  if (medium && (surface.endsWith('@trim') || surface === 'core@grain' || surface === 'core@dial' || surface.startsWith('bulkhead@'))) return indices
   // Preserve the bent skins and glazing. Hardware carries the fleet reduction;
   // keep more of the inlay profile for close mobile views.
   if (surface === 'study_pane' || (medium && surface === 'study_enamel')) return indices

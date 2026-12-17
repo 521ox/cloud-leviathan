@@ -75,6 +75,16 @@ export class DeckLibrary {
   readonly paints = new Map<string,T.MeshStandardNodeMaterial>()
   private disposed = false
 
+  // The borrower owns the material and its GLB owns the unique UV1 mask.
+  masked(source:T.MeshStandardMaterial) {
+    const key=source.name.split('@')[1] as Finish
+    const base=this.maps.get(key)
+    if(!base)return
+    const material=paint(key,base,this.maps.get(`${key}-relief`)!,source.aoMap!,false)
+    material.name=source.name
+    return material
+  }
+
   async load(loader:KTX2Loader, tier:Tier) {
     const load = async (name:string) => {
       const map = await loader.loadAsync(`./deck/${name}.ktx2`)

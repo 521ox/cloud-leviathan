@@ -47,7 +47,7 @@ def split_receiver(w,obj,nodes):
     for (pivot,surface),faces in sections.items():
         if surface and surface not in surfaces:
             surfaces[surface]=mat.copy()
-            surfaces[surface].name='study_'+surface
+            surfaces[surface].name='study_'+surface if w.domain=='fortress' else surface
         paint=surfaces.get(surface,mat)
         target=bpy.data.meshes.new(pivot.name+' · '+paint.name)
         remap={};triangles=[];loops=[];smooth=[]
@@ -66,7 +66,8 @@ def split_receiver(w,obj,nodes):
             target.set_sharp_from_angle(angle=.48)
         target.materials.append(paint)
         if surface:
-            from studies import coordinates
+            if w.domain=='fortress':from studies import coordinates
+            else:from patina import coordinates
             tiles=[coordinates(w.parts[ids[order[tri[0]]]],points[list(tri)]) for tri in triangles]
             target.uv_layers.new(name='Tile').data.foreach_set('uv',np.asarray(tiles,dtype=np.float32).ravel())
         for name,uv in charts:

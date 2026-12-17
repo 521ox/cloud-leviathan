@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu'
-import { attribute, float, materialEmissive, mx_noise_float, positionLocal, uv, vec3 } from 'three/tsl'
+import { attribute, diffuseColor, float, materialEmissive, mx_noise_float, positionLocal, uv, vec3 } from 'three/tsl'
 import { oculus } from './hold-effects.ts'
+import type { DeckLibrary } from './fleet/deck.ts'
 
 const { sin, cos, PI } = Math
 
@@ -100,6 +101,7 @@ export class Hold {
       lamp(s * 9.5, 7.9, -7.63, 0x77d8ff, 34, 7)
       lamp(s * 4.25, 6.55, 8.5, 0xffdfa9, 23, 9)
     }
+    const finishes=new Map<THREE.MeshStandardMaterial,THREE.MeshStandardNodeMaterial>()
     model.traverse(obj => {
       this.parts.set(obj.name, obj)
       if (!(obj instanceof THREE.Mesh)) return
@@ -107,10 +109,24 @@ export class Hold {
       // Only these batches intersect the oblique shaft. The shell, grating,
       // window glass and its moving cloud layer stay out of the depth pass.
       const pivot = obj.parent?.name
+      const atlas = m.name.split('@')[0]
       obj.castShadow = m.name === 'hide_ventricle' ||
-        (m.name === 'machinery' && (pivot === 'Cathedral' || pivot === 'PortFly'))
-      obj.receiveShadow = obj.castShadow || m.name === 'bulkhead' ||
-        (m.name === 'core' && pivot === 'Cathedral')
+        (atlas === 'machinery' && (pivot === 'Cathedral' || pivot === 'PortFly'))
+      obj.receiveShadow = obj.castShadow || atlas === 'bulkhead' ||
+        (atlas === 'core' && pivot === 'Cathedral')
+      // Backlit instruments need a little reflected cabin light, especially
+      // under the red alarm. Keep the engraved ink, patina and vertex tints.
+      let paint=finishes.get(m)
+      if(!paint&&(m.name==='core@grain'||m.name==='core@dial')){
+        paint=new THREE.MeshStandardNodeMaterial()
+        THREE.MeshStandardMaterial.prototype.copy.call(paint,m)
+        paint.emissiveNode=diffuseColor.rgb.mul(m.name==='core@dial' ? .42 : .23)
+        finishes.set(m,paint)
+      }
+      if(paint){
+        this.originals.set(obj,m)
+        obj.material=paint
+      }
       if (m.name === 'hide_ventricle') {
         this.originals.set(obj, m)
         this.heart.setValues({ name: m.name, color: m.color, vertexColors: m.vertexColors,
@@ -142,6 +158,23 @@ export class Hold {
       }
     })
     this.update(0, 0, .5, -1, 0)
+  }
+
+  bindDeck(library:DeckLibrary) {
+    const finishes=new Map<THREE.MeshStandardMaterial,THREE.MeshStandardNodeMaterial>()
+    for(const obj of this.parts.values()){
+      if(!(obj instanceof THREE.Mesh)||this.originals.has(obj))continue
+      const m:THREE.MeshStandardMaterial=obj.material
+      let paint=finishes.get(m)
+      if(!paint){
+        paint=library.masked(m)
+        if(!paint)continue
+        paint.emissiveNode=diffuseColor.rgb.mul(m.name.startsWith('bulkhead@') ? .06 : .135)
+        finishes.set(m,paint)
+      }
+      this.originals.set(obj,m)
+      obj.material=paint
+    }
   }
 
   update(seconds: number, dt: number, pressure: number, station: number, progress: number, nearby = -1, escape?:number): void {
@@ -196,10 +229,12 @@ export class Hold {
   }
 
   dispose(): void {
+    const materials=new Set<THREE.Material>()
     for (const [mesh, original] of this.originals) {
-      mesh.material.dispose()
+      materials.add(mesh.material)
       mesh.material = original
     }
+    for(const material of materials)material.dispose()
     const { mesh } = this.steam
     mesh.geometry.dispose()
     mesh.material.dispose()

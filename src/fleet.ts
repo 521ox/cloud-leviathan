@@ -138,15 +138,15 @@ export class ShipView {
 
   private part(name:string){return this.fortress.getObjectByName(name)!.clone()}
 
-  // Distant ships use these same four color programs without CSM reception.
-  // Borrow one leaf per vertex path; the title camera can cull the entire enemy.
+  // WebGPU also distinguishes the glow's shared UV buffer from the body’s
+  // two independent charts. The title camera can cull the entire enemy.
   distantPrograms(){
     const samples=new T.Group(),seen=new Set<string>()
     this.root.traverse(o=>{
       if(!(o instanceof T.Mesh)||!(o.material instanceof T.MeshStandardMaterial||o.material instanceof T.MeshStandardNodeMaterial))return
       const path=o.material instanceof T.MeshStandardNodeMaterial&&o.material.positionNode
         ?o.material.positionNode===banners?'banner':'pennant'
-        :o instanceof T.SkinnedMesh?'skin':'rigid'
+        :o instanceof T.SkinnedMesh?(o.material.name==='Tidefire'?'glow':'skin'):'rigid'
       if(seen.has(path))return
       seen.add(path)
       const sample=o.clone(false)
@@ -155,6 +155,20 @@ export class ShipView {
       samples.add(sample)
     })
     return samples
+  }
+
+  // The harness uses the single-sample trim graph with its own UV1 mask.
+  // Warm both skin pipelines before switching from the embedded preview:
+  // the no-shadow variant may first enter the frustum through the scope.
+  warmHarness(samples:T.Group,library:DeckLibrary,tier:Tier){
+    const strap=this.body.getObjectByProperty('isSkinnedMesh',true) as T.SkinnedMesh
+    for(const receiveShadow of tier==='low'?[false]:[true,false]){
+      const sample=strap.clone(false)
+      sample.material=library.paints.get('study_trim')!
+      sample.receiveShadow=receiveShadow
+      sample.castShadow=sample.frustumCulled=false
+      samples.add(sample)
+    }
   }
 
   rebind(creature:GLTF, fortress:GLTF, tier:Tier):void {
@@ -168,8 +182,7 @@ export class ShipView {
     }
     if(this.creature!==creature.scene) {
       this.creature=creature.scene
-      release(this.bodyPaint)
-      this.finish(this.body,this.bodyPaint,this.creature)
+      this.rebindBody()
     }
     if(this.fortress!==fortress.scene) {
       this.fortress=fortress.scene
@@ -178,9 +191,18 @@ export class ShipView {
     }
   }
 
-  bindDeck(library:DeckLibrary) {
+  private rebindBody() {
+    release(this.bodyPaint)
+    this.finish(this.body,this.bodyPaint,this.creature)
+  }
+
+  bindDeck(library:DeckLibrary, staggerHarness=false) {
     if(this.library===library)return
     this.library=library
+    // compileAsync skips shadow passes. On WebGL avoid linking the skinned
+    // caster on the same frame as the rigid deck and both wind casters.
+    if(staggerHarness)requestAnimationFrame(()=>{if(this.root.parent)this.rebindBody()})
+    else this.rebindBody()
     release(this.kitPaint)
     for(const group of [this.deck,this.hatch,this.fittings])this.finish(group,this.kitPaint,this.fortress)
   }
@@ -200,11 +222,19 @@ export class ShipView {
       const m:Paint=this.library?.paints.get(o.material.name)??o.material
       o.material=m
       shadow(o,this.shadows)
-      if(this.enemy&&raider[m.name]) {
+      const tint=raider[m.name.split('@')[0]]
+      const harness=m.name.startsWith('harness@')
+      if((this.enemy&&tint)||harness) {
         let paint=palette.get(m)
         if(!paint) {
-          paint=m.clone(); paint.color.setRGB(...raider[m.name])
-          if(m.name==='Tidefire')paint.emissive.setRGB(2.7,.12,.01)
+          if(harness&&m instanceof T.MeshStandardMaterial)paint=this.library?.masked(m)
+          if(this.enemy&&tint){
+            paint??=m.clone()
+            if(harness)paint.color.multiply(new T.Color(...tint))
+            else paint.color.setRGB(...tint)
+            if(m.name==='Tidefire')paint.emissive.setRGB(2.7,.12,.01)
+          }
+          if(!paint)return
           palette.set(m,paint)
         }
         o.material=paint

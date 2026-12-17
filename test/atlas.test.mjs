@@ -50,12 +50,13 @@ test('tiled UV0 and the unique ORM mask survive compression on every LOD', async
   }
 })
 
-function* faces(root) {
+function* faces(root, tileName) {
   for (const node of root.listNodes()) {
     const matrix = new Matrix4().fromArray(node.getWorldMatrix())
     for (const prim of node.getMesh()?.listPrimitives() ?? []) {
       const material = prim.getMaterial(), indices = prim.getIndices().getArray()
-      const pos = prim.getAttribute('POSITION'), atlas = prim.getAttribute(`TEXCOORD_${material.getOcclusionTextureInfo().getTexCoord()}`)
+      if (tileName && material.getName() !== tileName) continue
+      const pos = prim.getAttribute('POSITION'), atlas = prim.getAttribute(`TEXCOORD_${tileName ? 0 : material.getOcclusionTextureInfo().getTexCoord()}`)
       for (let i = 0; i < indices.length; i += 3) {
         const corners = [indices[i], indices[i + 1], indices[i + 2]]
         const tri = new Triangle(...corners.map(j => new Vector3().fromArray(pos.getElement(j, [])).applyMatrix4(matrix)))
@@ -65,6 +66,27 @@ function* faces(root) {
     }
   }
 }
+
+test('reduced scale tiles keep bind-space density independently of the unique atlas', async t => {
+  for (const lod of [0, 1, 2]) {
+    const samples = []
+    let total = 0, stretched = 0
+    for (const { area, uv: [[x,y],[u,v],[s,r]] } of faces(await read('leviathan',lod), 'leviathan@scales')) {
+      // Normalize to the hero sheet so the far tier tests chart scale too.
+      const density = 512 * Math.sqrt(Math.abs((u-x)*(r-y)-(v-y)*(s-x)) / (2*area))
+      samples.push({density,area})
+      total += area
+      if (density < 10) stretched += area
+    }
+    samples.sort((a,b) => a.density-b.density)
+    const percentile = p => {
+      let sum = 0
+      return samples.find(s => (sum += s.area) >= p*total).density
+    }
+    t.diagnostic(`LOD${lod} scales at 512px: P10 ${percentile(.1).toFixed(1)}, P50 ${percentile(.5).toFixed(1)} tx/m; ${stretched.toFixed(3)} m² below 10`)
+    assert.ok(percentile(.1) > 58 && stretched < .1)
+  }
+})
 
 // Some dedicated maps (the lit chest lining) have intentionally large faces.
 // Match all three corners in cyclic order, allowing UV and position quantization.
@@ -150,9 +172,7 @@ function reversed(uv, { width, height, pixels }, inset) {
 }
 
 const decoder = basisDecoder()
-test('deck mask channels carry independent occlusion, wear and soil after Basis compression', async () => {
-  const decode = await decoder
-  const { pixels } = decode(new Uint8Array(readFileSync('public/deck/joinery.ktx2')))
+function checkMask({pixels}) {
   const low = [255,255,255], high = [0,0,0], different = [0,0,0]
   for (let i=0;i<pixels.length;i+=4) for (let j=0;j<3;j++) {
     low[j] = Math.min(low[j],pixels[i+j])
@@ -162,6 +182,34 @@ test('deck mask channels carry independent occlusion, wear and soil after Basis 
   for (let j=0;j<3;j++) {
     assert.ok(high[j]-low[j] > 100, `empty mask channel ${j}`)
     assert.ok(different[j] > pixels.length/400, `duplicate mask channel ${j}`)
+  }
+}
+
+test('deck mask channels carry independent occlusion, wear and soil after Basis compression', async () => {
+  const decode = await decoder
+  checkMask(decode(new Uint8Array(readFileSync('public/deck/joinery.ktx2'))))
+})
+
+test('engine and harness masks remain independent; repeated relief has positive tangent Z across the whole tile', async () => {
+  const decode = await decoder
+  for (const domain of ['core','leviathan']) for (const lod of [0,1]) {
+    const root = await read(domain,lod), tiles = new Set(), masks = new Set()
+    for (const m of root.listMaterials()) {
+      if (m.getNormalTextureInfo().getTexCoord() === m.getOcclusionTextureInfo().getTexCoord()) continue
+      tiles.add(m.getNormalTexture())
+      if (/@(navy|cast|brass|trim)$/.test(m.getName())) masks.add(m.getOcclusionTexture())
+    }
+    assert.equal(masks.size,domain==='core'?3:1)
+    for (const mask of masks) checkMask(decode(mask.getImage()))
+    for (const tile of tiles) {
+      const {pixels} = decode(tile.getImage())
+      let relief=0
+      for (let i=0;i<pixels.length;i+=4) {
+        if (pixels[i+2]<128) assert.fail(`${tile.getName()} reversed at ${i/4}`)
+        if (Math.abs(pixels[i]-128)+Math.abs(pixels[i+1]-128)>5) relief++
+      }
+      assert.ok(relief>pixels.length/100,`${tile.getName()} flat`)
+    }
   }
 })
 
