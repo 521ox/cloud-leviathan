@@ -96,6 +96,8 @@ class Finish:
         freckles = self.remap(pores, .26, .64, -900, 570)
         mottling = self.math('MULTIPLY_ADD', stain, .74, self.math('MULTIPLY', chip, .26))
         patina = self.remap(mottling, .505 if metallic else .54, .645, -320, 1120)
+        self.wear = self.math('MULTIPLY', edge, self.remap(chip,.21,.59,-510,1380))
+        self.soil = self.math('MULTIPLY', patina, self.math('SUBTRACT',1,edge))
         # Convex edges lose oxide first. Pointiness varies over the actual high-poly bevels.
         exposed = self.math('MAXIMUM', edge, self.remap(pores, .63, .72, -880, 215))
         low = self.mix(recess, body, body_factor, -300, 825)
@@ -208,8 +210,9 @@ class Finish:
             self.tree.nodes.remove(self.rest)
 
     def channel(self, channel):
-        if channel in ('albedo','metallic'):
-            self.put(self.emit.inputs[0], self.color if channel=='albedo' else self.metallic)
+        outputs={'albedo':self.color,'metallic':self.metallic,'wear':self.wear,'soil':self.soil}
+        if channel in outputs:
+            self.put(self.emit.inputs[0], outputs[channel])
             self.put(self.output.inputs[0],self.emit.outputs[0])
         else:
             self.put(self.output.inputs[0],self.surface.outputs[0])

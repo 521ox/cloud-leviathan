@@ -24,7 +24,15 @@ npm run preview
 
 `node --test test/atlas.test.mjs` runs offline on the shipped fortress, core, islands and leviathan GLBs. It decodes LOD0 normal maps and samples texel centres inside the main surfaces, including both faces of the turbine blades. For each reduced LOD it checks the sum of absolute UV triangle areas and compares short triangles spanning over a quarter of a unique atlas against LOD0. This allows authored spans such as the illuminated chest lining. Starfall uses a separate border-preserving reduction and repeated leaf master.
 
-With one UV layer, all maps use the clamped atlas. For a tiled material, author a repeating UV layer on every piece of its atlas before projection. The workshop appends the unique bake as UV1. Supply tileable `<name>_albedo.png` and `<name>_normal.png` before `assets:compress` for that material; these use UV0 with repeating mip borders. The baked ORM channels use UV1 with clamped borders. Do not mix layouts within a material.
+With one UV layer, all maps use the clamped atlas. For a self-contained tiled material, author a repeating UV layer on every piece of its atlas before projection. The workshop appends the unique bake as UV1. Supply tileable `<name>_albedo.png` and `<name>_normal.png` before `assets:compress` for that material; these use UV0 with repeating mip borders. The baked ORM channels use UV1 with clamped borders. Do not mix layouts within a material.
+
+### Quarterdeck material studies
+
+`npm run assets -- --domain fortress` also generates the shared `public/deck/*.ktx2` files. Keep these LFS assets together with the three fortress GLBs. `assets:compress` needs the current `joinery` bakes, including `wear` and `soil`. Rebuild from Blender after changing geometry or UVs.
+
+- `blender/studies.py` assigns finishes to the turbine and rotor, stern wheelhouse frontage and nearby planks. Assembly derives UV0 from bind-space metres, including blade pitch and the four trim lanes. Cycles' unique islands are UV1. The `study_*` materials in each GLB share one UV1 preview set for streaming and offline normal checks.
+- `pipeline/deck.mjs` generates repeating sRGB colour and linear relief (tangent XY and roughness) sheets. The trim lanes are brass braid, double-riveted steel, weld and tread. `joinery.ktx2` holds the clamped linear Cycles occlusion, convex wear and local deposit masks in RGB.
+- `src/fleet/deck.ts` builds the same TSL materials on both backends. All tiers use the full sheets; low omits the second close-range normal sample. The shelf owns one library across fittings, ships and LOD changes. If unavailable, actors retain their embedded preview. Run `node --test test/deck.test.mjs test/atlas.test.mjs` for the material and atlas contracts.
 
 ## Inspect in the game
 

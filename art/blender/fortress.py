@@ -2,6 +2,7 @@
 
 from math import cos, sin, pi, tau
 from random import Random
+import studies
 
 
 def circle(n, phase=0):
@@ -72,6 +73,7 @@ class Foundry:
         for (finish, bevel, tint), (verts, faces) in self.batches.items():
             self.w.mesh('Fitted '+finish, verts, faces, finish, self.root,
                         bevel=bevel, tint=tint, atlas=self.atlas)
+        self.batches.clear()
 
     def box(self, center, size, finish, angle=0, bevel=.016, tint=None):
         self.add(slab(center, size, angle), finish, bevel, tint)
@@ -161,7 +163,11 @@ def floor(d):
                 b = a + (rng.uniform(1.3,5.8) if a == start else rng.uniform(4,6.7))
                 if b > end-1.4:
                     b = end
-                d.box((x,-.1,(a+b)/2), (.486,.2,b-a-.021), 'wood', tint=rng.choice(oak))
+                tint = rng.choice(oak)
+                if -2.5 < x < 6.5 and b > 6.5 and a < 15.1:
+                    studies.board(d, x, a, b, tint)
+                else:
+                    d.box((x,-.1,(a+b)/2), (.486,.2,b-a-.021), 'wood', tint=tint)
                 d.drum(x,a+.12,-.018,.006,.042,'bronze',6,bevel=.004)
                 a = b
     for s in (-1,1):
@@ -276,12 +282,15 @@ def lantern(d,z,y,r,n):
 
 
 def castle(d):
-    d.turn(0,17,[(-.14,3.06),(.64,3.06),(1,2.81),(3.78,2.68),(4.24,3)],'navy',8)
+    hull = d.w.mesh('Wheelhouse', *turned(0,17,[(-.14,3.06),(.64,3.06),(1,2.81),(3.78,2.68),(4.24,3)],8),
+                    'navy', d.root, bevel=.016, atlas=d.atlas)
+    d.w.cut(hull, *slab((0,2.56,14.46),(1.94,1.63,1.76)))
+    studies.wheelhouse(d)
     for h,r in ((.58,3.12),(1.16,2.86),(3.68,2.79),(4.26,3.09)):
         d.drum(0,17,h,h+.12,r,'gold',8)
     for i,(u,v) in enumerate(circle(8)):
         a = i*pi/4
-        for t in (-.57,0,.57):
+        for t in (() if i == 2 else (-.57,0,.57)):
             x,z = 2.55*u+t*v,17-2.55*v+t*u
             d.box((x,2.56,z),(.46,1.29,.19),'bronze',a-pi/2)
             d.box((x+u*.09,2.6,z-v*.09),(.32,1.04,.08),'glass',a-pi/2)
@@ -290,9 +299,17 @@ def castle(d):
     for s in (-1,1):
         for z in (14.94,19.06):
             x = s*2.06
-            d.turn(x,z,[(0,.88),(.8,.88),(1.1,.7),(4.1,.61),(4.5,.79),(5.12,.79)],'verdigris',10)
-            for h,r in ((.82,.9),(4.45,.84),(5.08,.83)):
-                d.drum(x,z,h,h+.12,r,'gold',10)
+            profile = [(0,.88),(.8,.88),(1.1,.7),(4.1,.61),(4.5,.79),(5.12,.79)]
+            if z < 17:
+                d.w.mesh('Bridge cheek', *turned(x,z,profile,10), 'verdigris', d.root, bevel=.016, tint=(.56,1.34,1.1))
+                studies.finish(d.w.parts[-1], 'navy')
+                for h,r in ((.82,.9),(4.45,.84),(5.08,.83)):
+                    d.w.mesh('Gilt hoop', *turned(x,z,[(h,r),(h+.12,r)],10), 'gold', d.root, bevel=.016)
+                    studies.finish(d.w.parts[-1], 'brass')
+            else:
+                d.turn(x,z,profile,'verdigris',10)
+                for h,r in ((.82,.9),(4.45,.84),(5.08,.83)):
+                    d.drum(x,z,h,h+.12,r,'gold',10)
             d.turn(x,z,[(5.2,.73),(5.5,.5),(6.48,.08)],'copper',10)
             d.oval((x,6.48,z),(.13,.17,.13),'gold')
             d.pipe([(x,5.49,z),(x*.48,6.9,(z+17)/2),(0,10.13,17)],.04,'leather',6)
@@ -518,10 +535,14 @@ def turbine(d):
     rotor.turn(0,3.56,[(-1.36,.064),(-1.21,.298),(-.98,.419),(-.69,.381)],'copper',16,'z')
     rotor.ring((0,3.56,-.99),.428,.052,'gold',(0,0,1))
     rotor.ring((0,3.56,-.84),1.81,.036,'bronze',(0,0,1),40)
+    rotor.drum(0,3.56,-1.39,-1.27,.165,'navy',16,'z')
+    rotor.ring((0,3.56,-1.382),.153,.019,'gold',(0,0,1),24)
+    rotor.drum(0,3.56,-1.417,-1.378,.08,'gold',8,'z',.008)
+    for u,v in circle(9):
+        rotor.drum(.257*u,3.56+.257*v,-1.277,-1.205,.032,'gold',6,'z',.004)
     for i in range(9):
         rows = []
-        for r,b,t,skew in ((.31,.081,.07,0),(.67,.134,.108,.03),(1.46,.37,.132,.16),
-                           (1.89,.41,.073,.27),(1.97,.28,.046,.29)):
+        for r,b,t,skew in studies.BLADE:
             a = i*tau/9+skew
             rows.append([(r*cos(a)-u*sin(a),3.56+r*sin(a)+u*cos(a),-.875+v+u*t/b)
                          for u,v in ((-b,-.031),(b,-.031),(b,.031),(-b,.031))])
@@ -610,7 +631,10 @@ def build(w):
     for name,make in [('turbine',turbine),('watch',watch),('hook',hook),('wall',wall),
                       ('boiler',lambda d: furnace(d,False)),('forge',lambda d: furnace(d,True)),
                       ('cannon',lambda d: artillery(d,False)),('flak',lambda d: artillery(d,True))]:
+        start = len(w.parts)
         d = Foundry(w,w.group(name))
         foundation(d)
         make(d)
         d.pour()
+        if name == 'turbine':
+            studies.turbine(d, w.parts[start:])

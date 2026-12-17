@@ -79,7 +79,12 @@ function simplifySolid(prim, lod, starfall, ship) {
   const positions = prim.getAttribute('POSITION').getArray()
   const uv = (prim.getAttribute('TEXCOORD_1') ?? prim.getAttribute('TEXCOORD_0')).getArray()
   const medium = lod === 1
-  const ratio = starfall ? (medium ? .58 : .27) : ship ? (medium ? .23 : .055) : (medium ? .36 : .075)
+  const surface = prim.getMaterial().getName()
+  // Mobile uses LOD1 up close. Keep the bent skin, projected plate seams,
+  // cast shoes and narrow trim lanes; reduce repetitive hardware separately.
+  if (surface === 'study_pane' || (medium && ['study_enamel', 'study_trim', 'study_navy', 'study_cast', 'study_lamp'].includes(surface))) return indices
+  const ratio = surface.startsWith('study_') ? (medium ? .43 : .13)
+    : starfall ? (medium ? .58 : .27) : ship ? (medium ? .23 : .055) : (medium ? .36 : .075)
   // Anchor each ship part's outermost points, including thin flag tips and gun muzzles.
   let locks = null
   if (ship) {
