@@ -3,6 +3,7 @@ import { attribute, cameraPosition, cameraWorldMatrix, color, mix, positionLocal
 
 import { sequence, thunderhead } from './sky-images'
 import type { SkyImages } from './sky.worker'
+import type { RenderBudget } from './render-budget'
 
 function cloudTexture(data:SkyImages['noise'],size:number) {
   const tex=new T.DataTexture(data,size,size)
@@ -26,22 +27,23 @@ export class Sky {
   private dust=new T.Group()
   private textures:T.Texture[]=[]
 
-  static async create(scene:T.Scene,high:boolean):Promise<Sky> {
+  static async create(scene:T.Scene,budget:RenderBudget):Promise<Sky> {
     const worker=new Worker(new URL('./sky.worker.ts',import.meta.url),{type:'module'})
     try {
       const images=await new Promise<SkyImages>((resolve,reject)=>{
         worker.onmessage=({data}:MessageEvent<SkyImages>)=>resolve(data)
         worker.onerror=e=>reject(new Error(e.message || 'Cloud generation failed'))
         worker.onmessageerror=()=>reject(new Error('Cloud image transfer failed'))
-        worker.postMessage(high?512:256)
+        worker.postMessage(budget.tier==='high'?512:256)
       })
-      return new Sky(scene,high,images)
+      return new Sky(scene,budget,images)
     } finally {
       worker.terminate()
     }
   }
 
-  private constructor(scene:T.Scene,high:boolean,images:SkyImages) {
+  private constructor(scene:T.Scene,budget:RenderBudget,images:SkyImages) {
+    const {slices,cells,cards:count}=budget.clouds
     const {size,noise,pixels}=images
     const map=cloudTexture(noise,size), random=sequence(42)
     map.wrapS=map.wrapT=T.RepeatWrapping
@@ -78,7 +80,7 @@ export class Sky {
     // Back-to-front slices integrate extinction up to the opaque scene depth.
     // A single indexed draw keeps the sampling order stable as the camera turns.
     const ocean=new T.MeshBasicNodeMaterial({fog:false,transparent:true,depthWrite:false})
-    const grid=new T.BufferGeometry(), slices=high?9:6, points=[],indices=[]
+    const grid=new T.BufferGeometry(), points=[],indices=[]
     for(let i=0;i<slices;i++) {
       const y=-51+i*38/(slices-1),k=i*4
       points.push(-1240,y,-1240,-1240,y,1240,1240,y,1240,1240,y,-1240)
@@ -102,7 +104,7 @@ export class Sky {
     const tempest=mix(color(0x182339),color(0x75849e),lit).add(flash.mul(lit))
     const toxic=mix(color(0x114250),color(0x9fe266),lit)
     ocean.colorNode=mix(mix(mix(normal,tempest,storm),toxic,poison),dusk,haze).add(beams)
-    ocean.opacityNode=smoothstep(-.35,.38,density).mul(4.8/slices).mul(smoothstep(800,1220,distance).oneMinus())
+    ocean.opacityNode=smoothstep(-.35,.38,density).mul(Math.min(1,4.8/slices)).mul(smoothstep(800,1220,distance).oneMinus())
     const sea=new T.Mesh(grid,ocean)
     sea.renderOrder=-10
     this.sea.add(sea)
@@ -112,16 +114,16 @@ export class Sky {
     this.textures.push(puff)
     const volume=new T.MeshBasicNodeMaterial({transparent:true,depthWrite:false,fog:false})
     const plume=new T.BufferGeometry(), centers=[],offsets=[],uvs=[],faces=[]
-    const cells=high?19:13
     // Both seeded masks fit inside these UVs with padding for mip filtering.
     const corners=[[.1,.1],[1,.1],[1,.84],[.1,.84]]
     for(let layer=1;layer>=0;layer--) for(let x=-cells;x<cells;x++) for(let z=-cells;z<cells;z++) {
-      const pitch=(layer?440:123)/cells
-      const i=centers.length/3, radius=pitch*(.74+random()*1.1), aspect=.49+random()*.37
-      const cx=(x+random())*pitch,cz=(z+random())*pitch,cy=(random()-.54)*pitch*.94-32-layer*9
+      // Thin the grid without inflating each billboard to fill the gap.
+      const span=layer?440:123,pitch=span/cells,sizePitch=span/Math.max(13,cells)
+      const i=centers.length/3, radius=sizePitch*(.74+random()*1.1), aspect=.49+random()*.37
+      const cx=(x+random())*pitch,cz=(z+random())*pitch,cy=(random()-.54)*sizePitch*.94-32-layer*9
       for(const [u,v] of corners) {
         centers.push(cx,cy,cz)
-        offsets.push((u*2-1)*radius,(v*2-1)*radius*aspect,layer?440:123)
+        offsets.push((u*2-1)*radius,(v*2-1)*radius*aspect,span)
         uvs.push(u,v)
       }
       faces.push(i,i+1,i+2,i,i+2,i+3)
@@ -161,7 +163,6 @@ export class Sky {
       return tex
     })
     this.textures.push(...cards)
-    const count=high?32:20
     for(let i=0;i<count;i++) {
       const angle=i/count*Math.PI*2, distance=720+random()*480
       const mat=new T.SpriteMaterial({map:cards[i%2],fog:false,depthWrite:false,transparent:true})
@@ -172,7 +173,7 @@ export class Sky {
       this.banks.add(cloud)
     }
     const sparks=new T.BufferGeometry(), locations=[]
-    for(let i=0;i<(high?880:320);i++) locations.push(random()*180-90,random()*98-49,random()*180-90)
+    for(let i=0;i<(budget.tier==='high'?880:320);i++) locations.push(random()*180-90,random()*98-49,random()*180-90)
     sparks.setAttribute('position',new T.Float32BufferAttribute(locations,3))
     this.dust.add(new T.Points(sparks,new T.PointsMaterial({color:0xffdc87,size:.135,transparent:true,
       opacity:.68,depthWrite:false,blending:T.AdditiveBlending})))

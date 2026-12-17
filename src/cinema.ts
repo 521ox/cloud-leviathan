@@ -10,7 +10,7 @@ import { ao } from 'three/addons/tsl/display/GTAONode.js'
 import { bloom } from 'three/addons/tsl/display/BloomNode.js'
 import { fxaa } from 'three/addons/tsl/display/FXAANode.js'
 
-type Tier = 'high' | 'medium' | 'low'
+import type { RenderBudget } from './render-budget'
 const sun = new Vector3(-.94, .39, .79).normalize()
 
 // Linear radiance; v=0 points down. Keep the solar core well above diffuse white.
@@ -83,13 +83,14 @@ export class Cinema {
   private indoorIntensity = 1
   private compiling=Promise.resolve()
 
-  static async create(renderer: WebGPURenderer, scene: Scene, camera: PerspectiveCamera, tier: Tier) {
+  static async create(renderer: WebGPURenderer, scene: Scene, camera: PerspectiveCamera, budget: RenderBudget) {
     await renderer.init()
-    return new Cinema(renderer, scene, camera, tier)
+    return new Cinema(renderer, scene, camera, budget)
   }
 
   private constructor(private readonly renderer: WebGPURenderer, private readonly exterior: Scene,
-    private readonly camera: PerspectiveCamera, tier: Tier) {
+    private readonly camera: PerspectiveCamera, budget: RenderBudget) {
+    const {tier,mobile}=budget
     const high = tier === 'high', low = tier === 'low'
     renderer.toneMapping = ACESFilmicToneMapping
     renderer.toneMappingExposure = 1.15
@@ -103,14 +104,14 @@ export class Cinema {
     this.bounce.position.set(.79,.68,-.59)
     this.key.castShadow = true
     const shadow = this.key.shadow
-    shadow.mapSize.setScalar(high ? 1536 : low ? 512 : 1024)
+    shadow.mapSize.setScalar(budget.shadowSize)
     shadow.camera.far = 1300
     shadow.camera.updateProjectionMatrix()
     shadow.normalBias = .014
     shadow.bias = -.000006
     shadow.radius = 1.35
     this.shadows = new CSMShadowNode(this.key, {
-      cascades: high ? 3 : 2, maxFar: high ? 260 : 190, lightMargin: 115,
+      cascades: budget.cascades, maxFar: high ? 260 : mobile ? 145 : 190, lightMargin: 115,
     })
     this.shadows.fade = high
     shadow.shadowNode = this.shadows
@@ -129,22 +130,24 @@ export class Cinema {
     // pass like compileAsync's framebuffer so it reuses the prepared pipelines.
     this.beauty.renderTarget.texture.colorSpace=LinearSRGBColorSpace
     const color = this.beauty.getTextureNode('output')
-    // FXAANode declares a vec4 output in Three, but the r187 addon types erase it.
-    let rgb = low ? color.rgb : (fxaa(color) as unknown as Node<'vec4'>).rgb
-    // @ts-expect-error r187 supports null for normals reconstructed from depth; typings omit it.
-    this.occlusion = ao(this.beauty.getTextureNode('depth'), null, camera)
-    this.occlusion.resolutionScale = .5
-    this.occlusion.samples.value = high ? 12 : low ? 4 : 8
-    this.occlusion.radius.value = 1.15
-    this.occlusion.thickness.value = 1.25
-    // Beyond contact range subpixel silhouettes should fade into the atmosphere,
-    // not draw a stippled outline against the bright clouds.
-    const distant = this.beauty.getViewZNode().negate().smoothstep(140, 265)
-    rgb = rgb.mul(mix(this.occlusion.getTextureNode().r.mul(.91).add(.09), 1, distant))
-    if (!low) {
-      this.halo = bloom(color, .13, .27, 3)
-      this.halo.setResolutionScale(.5)
-      rgb = rgb.add(this.halo.rgb)
+    let rgb = color.rgb
+    if (!mobile) {
+      // FXAANode declares a vec4 output in Three, but the r187 addon types erase it.
+      if (!low) rgb = (fxaa(color) as unknown as Node<'vec4'>).rgb
+      // @ts-expect-error r187 supports null for normals reconstructed from depth; typings omit it.
+      this.occlusion = ao(this.beauty.getTextureNode('depth'), null, camera)
+      this.occlusion.resolutionScale = .5
+      this.occlusion.samples.value = high ? 12 : low ? 4 : 8
+      this.occlusion.radius.value = 1.15
+      this.occlusion.thickness.value = 1.25
+      // Fade distant silhouettes into the atmosphere before they become stippled.
+      const distant = this.beauty.getViewZNode().negate().smoothstep(140, 265)
+      rgb = rgb.mul(mix(this.occlusion.getTextureNode().r.mul(.91).add(.09), 1, distant))
+      if (!low) {
+        this.halo = bloom(color, .13, .27, 3)
+        this.halo.setResolutionScale(.5)
+        rgb = rgb.add(this.halo.rgb)
+      }
     }
     const edge = screenUV.sub(.5).length().smoothstep(.22, .74)
     const vignette = edge.mul(.15).oneMinus()
@@ -155,7 +158,7 @@ export class Cinema {
 
   setScale(scale:number){
     this.beauty.setResolutionScale(scale)
-    this.occlusion.resolutionScale = scale * .5
+    if(this.occlusion)this.occlusion.resolutionScale = scale * .5
     this.halo?.setResolutionScale(scale * .5)
   }
 
@@ -182,7 +185,7 @@ export class Cinema {
   draw(scene: Scene, storm: number, poison: number, shrine?: Vector3Like): void {
     // Warm reflected light off the pale terrace, including while approaching on foot.
     const terrace = shrine ? 1-MathUtils.smoothstep(this.camera.position.distanceTo(shrine), 42, 78) : 0
-    this.occlusion.scale.value = scene===this.exterior?2.1-.75*terrace:1.45
+    if(this.occlusion)this.occlusion.scale.value = scene===this.exterior?2.1-.75*terrace:1.45
     this.bounce.intensity = 2.8*terrace*(1-.8*storm)
     if (scene === this.exterior) {
       this.storm.value = storm

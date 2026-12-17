@@ -71,14 +71,14 @@ export class Hold {
   private readonly lamps: {light:THREE.PointLight;rgb:number}[]=[]
   private cycle = 0
 
-  constructor(model: THREE.Group, private readonly heartbeat:()=>void) {
+  constructor(model: THREE.Group, private readonly heartbeat:()=>void, shadowSize:number) {
     this.scene.add(model, this.steam.mesh, this.shaft.mesh, this.sun, this.sun.target, this.pulse, this.maintenance)
     this.scene.environmentIntensity = .12
     this.scene.fog = new THREE.FogExp2(0x0a131a, .021)
     this.sun.position.set(0, 10, -11.98)
     this.sun.target.position.set(-9, 0, 4.2)
     this.sun.castShadow = true
-    this.sun.shadow.mapSize.set(1024, 1024)
+    this.sun.shadow.mapSize.setScalar(shadowSize)
     this.sun.shadow.camera.near = 1.2
     this.sun.shadow.normalBias = .018
     this.sun.shadow.bias = -.00016
