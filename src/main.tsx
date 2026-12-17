@@ -1,6 +1,7 @@
 import { useEffect, useRef, type PointerEvent } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Crest, Icon } from './artwork'
+import { BlueprintSchematic } from './blueprints'
 import { aims, catalogue, parts, stations } from './data/modules'
 import type { Command } from './sim/voyage'
 import { gunLabel, hud, repairBar, speedReadout, useHud, type Info, type Pilot } from './hud'
@@ -16,6 +17,7 @@ function Identity(){return <div className="identity"><Crest/><div><h1>云海巨�
 const chapters=['初航','筑垒','脉动','接舷','追猎','归航']
 const tiers={high:'极致',medium:'均衡',low:'流畅'}
 const tileNames={turbine:'涡轮',boiler:'锅炉',forge:'炼钢',hook:'钩索',watch:'瞭望',cannon:'重炮',flak:'防空',wall:'护墙'}
+const tileRoles={turbine:'动力',boiler:'供能',forge:'工业',hook:'采集',watch:'侦察',cannon:'主炮',flak:'防空',wall:'防护'}
 
 function Readout({s,p}:{s:Info;p:Pilot}){
   return <>
@@ -54,17 +56,39 @@ function Status({s,p}:{s:Info;p:Pilot}){
 }
 
 function Builder({s,p}:{s:Info;p:Pilot}){
-  const cfg=catalogue[s.slot??s.part]
-  const possible=s.ore>=cfg.ore&&s.steel>=cfg.steel&&s.plans>=cfg.plans
+  const key=s.slot??s.part,cfg=catalogue[key]
+  const needOre=s.ore<cfg.ore,needSteel=s.steel<cfg.steel,needPlans=s.plans<cfg.plans
+  const possible=!needOre&&!needSteel&&!needPlans
   return <section className="blueprints panel">
-    <div className="section-title"><h2>要塞蓝图</h2><button aria-label="退出建造" onClick={()=>p.command('build')}><Icon name="close"/></button></div>
-    {s.firstBuild&&<div className="build-guide">① 选模块　→　② 点甲板空锚点</div>}
-    <div className="catalogue">{parts.map(key=><button key={key} aria-label={catalogue[key].name} aria-pressed={s.part===key} onClick={()=>p.module(key)}>
-      <Icon name={key}/><span>{catalogue[key].name}</span><span className="short">{tileNames[key]}</span>
-    </button>)}</div>
-    <div className="cost"><b>{s.slot?`已建 · ${cfg.name}`:cfg.name}</b><span><Icon name="ore"/>{cfg.ore}</span><span><Icon name="steel"/>{cfg.steel}</span>{cfg.plans>0&&<span><Icon name="plan"/>{cfg.plans}</span>}<small>{cfg.mass} t</small></div>
-    <p>{cfg.effect}</p>
-    <button className="primary" disabled={s.selected<0||!s.slot&&!possible} onClick={()=>p.command(s.slot?'remove':'act')}>{s.selected<0?'点选背甲锚点':s.slot?`拆除 ${cfg.name}`:!possible?'材料或图纸不足':<><kbd>E</kbd>建造于 {s.selected+1} 号锚点</>}</button>
+    <div className="section-title">
+      <div><h2>要塞蓝图</h2><small>FORTRESS ENGINEERING</small></div>
+      <button aria-label="退出建造" onClick={()=>p.command('build')}><Icon name="close"/></button>
+    </div>
+    <div className="catalogue">{parts.map(k=>{
+      const item=catalogue[k],can=s.ore>=item.ore&&s.steel>=item.steel&&s.plans>=item.plans
+      return <button key={k} aria-label={item.name} aria-pressed={s.part===k} data-short={!can} onClick={()=>p.module(k)}>
+        <Icon name={k}/>
+        <span className="tile-text"><b>{item.name}</b><i className="tile-role">{tileRoles[k]}</i></span>
+        <span className="short">{tileNames[k]}</span>
+      </button>
+    })}</div>
+    <div className="blueprint-stage">
+      <BlueprintSchematic part={key}/>
+      <div className="spec-head">
+        <b>{s.slot?`已建 · ${cfg.name}`:cfg.name}</b>
+        <span className="mass-tag">载重 {cfg.mass} t</span>
+      </div>
+      <p>{cfg.effect}</p>
+      {!s.slot&&<div className="cost">
+        <span className={needOre?'lack':''}><Icon name="ore"/>原矿 <b>{cfg.ore}</b></span>
+        <span className={needSteel?'lack':''}><Icon name="steel"/>钢材 <b>{cfg.steel}</b></span>
+        {cfg.plans>0&&<span className={needPlans?'lack':''}><Icon name="plan"/>图纸 <b>{cfg.plans}</b></span>}
+      </div>}
+    </div>
+    {s.selected<0?<div className="blueprint-prompt"><i className="diamond"/><span>在甲板点选 <b>+</b> 锚点落位，或点编号拆除</span></div>
+      :<button className={`primary ${s.slot?'remove':''}`} disabled={!s.slot&&!possible} onClick={()=>p.command(s.slot?'remove':'act')}>
+        {s.slot?`拆除 ${cfg.name}（返还 65%）`:!possible?'材料或图纸不足':<><kbd>E</kbd>建造于 {s.selected+1} 号锚点</>}
+      </button>}
   </section>
 }
 

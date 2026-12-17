@@ -43,13 +43,33 @@ export class Plotter {
     if((cue.kind==='intercept'||(cue.kind==='impact'&&cue.target===homeId))&&!this.game.physics.shots.some(p=>p.owner!==homeId))this.incoming=-1
   }
 
-  private plate(x:number,y:number,width:number,height:number,warning=false){
-    const c=this.ctx,r=x+width,b=y+height
+  private halo(x:number,y:number,width:number,height:number,accent=false){
+    const c=this.ctx
     c.save();c.shadowBlur=0;c.shadowOffsetY=0
-    c.beginPath();c.moveTo(x+5,y);c.lineTo(r-5,y);c.lineTo(r,y+5);c.lineTo(r,b-5)
-    c.lineTo(r-5,b);c.lineTo(x+5,b);c.lineTo(x,b-5);c.lineTo(x,y+5);c.closePath()
-    c.fillStyle=warning?'#34191ad9':'#061926cd';c.fill()
-    c.strokeStyle=warning?red:'#e7c991ad';c.lineWidth=1;c.stroke();c.restore()
+    const fade=c.createLinearGradient(x,0,x+width,0)
+    fade.addColorStop(0,'transparent');fade.addColorStop(.2,'#04131ea8')
+    fade.addColorStop(.8,'#04131ea8');fade.addColorStop(1,'transparent')
+    c.fillStyle=fade;c.fillRect(x,y,width,height)
+    if(accent){
+      const line=c.createLinearGradient(x+width*.14,0,x+width*.86,0)
+      line.addColorStop(0,'transparent');line.addColorStop(.3,'#ecd19c94')
+      line.addColorStop(.7,'#ecd19c94');line.addColorStop(1,'transparent')
+      c.fillStyle=line;c.fillRect(x+width*.14,y+height-1,width*.72,1)
+    }
+    c.restore()
+  }
+  private warningRibbon(x:number,y:number,width:number,height:number){
+    const c=this.ctx
+    c.save();c.shadowBlur=0;c.shadowOffsetY=0
+    const fade=c.createLinearGradient(x,0,x+width,0)
+    fade.addColorStop(0,'transparent');fade.addColorStop(.16,'#361416d9')
+    fade.addColorStop(.84,'#361416d9');fade.addColorStop(1,'transparent')
+    c.fillStyle=fade;c.fillRect(x,y,width,height)
+    const rim=c.createLinearGradient(x+width*.1,0,x+width*.9,0)
+    rim.addColorStop(0,'transparent');rim.addColorStop(.25,red)
+    rim.addColorStop(.75,red);rim.addColorStop(1,'transparent')
+    c.fillStyle=rim;c.fillRect(x+width*.1,y,width*.8,1.5);c.fillRect(x+width*.1,y+height-1,width*.8,1)
+    c.restore()
   }
   private battle(t:number){
     const g=this.game,c=this.ctx,w=this.width,h=this.height
@@ -73,8 +93,8 @@ export class Plotter {
     if(t<this.incoming){
       const label=g.inHold?`炮弹来袭  ·  甲壳 ${Math.ceil(g.run.home.hull)}%`:'炮弹来袭'
       c.font='700 14px system-ui,sans-serif';c.textAlign='center'
-      const span=c.measureText(label).width+30,y=-Math.min(h*.25,Math.max(72,h/2-218))
-      this.plate(-span/2,y-18,span,29,true)
+      const span=c.measureText(label).width+48,y=-Math.min(h*.25,Math.max(72,h/2-218))
+      this.warningRibbon(-span/2,y-18,span,29)
       c.fillStyle='#ffc5b4';c.fillText(label,0,y+2)
     }
     c.restore()
@@ -83,13 +103,13 @@ export class Plotter {
     const c=this.ctx,w=this.width,small=w<800
     const compact=this.height<=520&&w>this.height
     const length=compact?Math.min(230,w*.23):Math.min(420,small?w*.6:w*.32)
-    const y=compact?24:w<=760?75:w<980?68:32
+    const y=compact?24:w<=760?56:w<980?64:30
     const course=azimuth(heading*deg)
     c.save();c.translate(compact?Math.min(w/2,w-240-length/2):w/2,y);c.lineWidth=1
     const shade=c.createLinearGradient(-length*.58,0,length*.58,0)
-    shade.addColorStop(0,'transparent');shade.addColorStop(.24,'#07192799')
-    shade.addColorStop(.76,'#07192799');shade.addColorStop(1,'transparent')
-    c.fillStyle=shade;c.fillRect(-length*.58,-14,length*1.16,35)
+    shade.addColorStop(0,'transparent');shade.addColorStop(.26,'#04131e66')
+    shade.addColorStop(.74,'#04131e66');shade.addColorStop(1,'transparent')
+    c.fillStyle=shade;c.fillRect(-length*.58,-14,length*1.16,34)
     c.shadowColor='#05121e';c.shadowBlur=3;c.shadowOffsetY=1
     c.textAlign='center';c.font=`bold ${small?11:13}px Georgia,serif`
     for(let i=Math.ceil(course-61);i<course+62;i++){
@@ -113,7 +133,7 @@ export class Plotter {
       c.fillText('◆',x,24)
       const arrow=offset< -3?'◀':offset>3?'▶':'↑'
       const label=`${arrow} ${Math.round(azimuth(Math.atan2(dx,-dz)*deg))%360}° · ${Math.round(Math.hypot(dx,dz))} m`
-      this.plate(-62,26,124,21);c.fillStyle=teal;c.fillText(label,0,41)
+      this.halo(-68,26,136,20);c.fillStyle=teal;c.fillText(label,0,40)
     }
     c.restore()
   }
@@ -163,16 +183,17 @@ export class Plotter {
     const {x,y,front}=this.project(p),c=this.ctx
     if(!front||x<15||x>this.width-15||y<55||y>this.height-70)return
     c.save();c.translate(x,y);c.globalAlpha=level
-    c.strokeStyle=colour;c.lineWidth=1.2;c.shadowBlur=4;c.shadowColor='#040a10'
-    c.beginPath();c.moveTo(0,9);c.lineTo(-7,0);c.lineTo(0,-9);c.lineTo(7,0);c.closePath()
-    c.fillStyle='#071927ba';c.fill();c.stroke()
-    c.fillStyle=colour;c.beginPath();c.arc(0,0,2,0,tau);c.fill();c.fillRect(-.5,10,1,13)
+    c.strokeStyle=colour;c.lineWidth=1.1;c.shadowBlur=5;c.shadowColor='#020c14'
+    c.beginPath();c.moveTo(0,7);c.lineTo(-5.5,0);c.lineTo(0,-7);c.lineTo(5.5,0);c.closePath()
+    c.fillStyle='#06172494';c.fill();c.stroke()
+    c.fillStyle=colour;c.beginPath();c.arc(0,0,1.6,0,tau);c.fill()
     if(label){
-      c.textAlign='center';c.font=`500 ${this.width<710?12:13}px system-ui, sans-serif`
-      const width=c.measureText(label).width+22
+      c.textAlign='center';c.font=`500 ${this.width<710?11.5:12.5}px system-ui, sans-serif`
+      const width=c.measureText(label).width+34
       if(x>width*.5&&x<this.width-width*.5){
-        this.plate(-width*.5,-40,width,24)
-        c.fillStyle=ivory;c.fillText(label,0,-23)
+        this.halo(-width*.5,-32,width,21)
+        c.shadowBlur=4;c.shadowColor='#020c14';c.shadowOffsetY=1
+        c.fillStyle=ivory;c.fillText(label,0,-17)
       }
     }
     c.restore()
@@ -185,26 +206,28 @@ export class Plotter {
     }
     const left=point.applyMatrix4(this.cam.matrixWorldInverse).x<0
     c.save();c.translate(left?12:this.width-12,this.height*.51)
-    c.font='600 13px system-ui,sans-serif';c.textAlign=left?'left':'right'
-    const label=left?'‹  '+name:name+'  ›',width=c.measureText(label).width+18
-    this.plate(left?0:-width,-16,width,26)
-    c.fillStyle=tint;c.fillText(label,left?9:-9,2);c.restore()
+    c.font='500 12.5px system-ui,sans-serif';c.textAlign=left?'left':'right'
+    const label=left?'‹  '+name:name+'  ›',width=c.measureText(label).width+28
+    this.halo(left?-6:-width+6,-13,width,22)
+    c.shadowBlur=4;c.shadowColor='#020c14';c.shadowOffsetY=1
+    c.fillStyle=tint;c.fillText(label,left?6:-6,2);c.restore()
   }
   private beacon(point:Vector3,label:string){
     const c=this.ctx,{x,y,front}=this.project(point.clone())
-    c.save();c.font='600 13px system-ui,sans-serif';c.textAlign='center'
-    const half=c.measureText(label).width/2+14
+    c.save();c.font='500 12.5px system-ui,sans-serif';c.textAlign='center'
+    const half=c.measureText(label).width/2+20
     const left=point.applyMatrix4(this.cam.matrixWorldInverse).x<0
     const edge=!front||x<half+8||x>this.width-half-8
     const px=edge?(left?half+8:this.width-half-8):x
-    const cap=this.game.mode==='walk'?this.height*.5-30:this.height*.64
-    const py=edge?this.height*.49:Math.max(90,Math.min(cap,y-34))
-    c.translate(px,py);c.shadowColor='#03121d';c.shadowBlur=6
-    this.plate(-half,-14,half*2,28)
-    c.fillStyle=ivory;c.fillText(label,0,5)
-    if(edge){c.scale(left?-1:1,1);c.translate(half,0)}else c.translate(0,17)
-    c.rotate(Math.PI/4);c.strokeStyle=gold;c.fillStyle='#0b1c24'
-    c.fillRect(-4,-4,8,8);c.strokeRect(-4,-4,8,8);c.fillStyle=gold;c.fillRect(-1.5,-1.5,3,3);c.restore()
+    const cap=this.game.mode==='walk'?this.height*.5-28:this.height*.64
+    const py=edge?this.height*.49:Math.max(86,Math.min(cap,y-30))
+    c.translate(px,py)
+    this.halo(-half,-12,half*2,23,true)
+    c.shadowColor='#020c14';c.shadowBlur=5;c.shadowOffsetY=1
+    c.fillStyle=ivory;c.fillText(label,0,4)
+    if(edge){c.scale(left?-1:1,1);c.translate(half-4,0)}else c.translate(0,18)
+    c.rotate(Math.PI/4);c.strokeStyle=gold;c.lineWidth=1.1;c.fillStyle='#061724b0'
+    c.fillRect(-3.5,-3.5,7,7);c.strokeRect(-3.5,-3.5,7,7);c.fillStyle=gold;c.fillRect(-1.2,-1.2,2.4,2.4);c.restore()
   }
   private serviceMarkers(){
     const g=this.game,upper=g.physics.foot.y>2
@@ -243,13 +266,27 @@ export class Plotter {
       const p=this.project(at(g.run.home,x,part?Math.min(3,catalogue[part].h):.18,z))
       this.points.push({x:p.x,y:p.y,index:i})
       c.save();c.translate(p.x,p.y)
+      const r=Math.max(10,Math.min(this.width*.03,this.height*.023,18))
       if(i===recommended){
-        c.strokeStyle=gold;c.lineWidth=3;c.shadowBlur=8;c.shadowColor=gold
-        c.beginPath();c.arc(0,0,Math.min(24,Math.max(13,this.height*.032)),0,tau);c.stroke()
+        c.strokeStyle='#f5dba5cc';c.lineWidth=1.5;c.shadowBlur=10;c.shadowColor=gold
+        c.beginPath();c.arc(0,0,r+6,0,tau);c.stroke()
+        c.setLineDash([3,4]);c.lineWidth=1;c.beginPath();c.arc(0,0,r+10,0,tau);c.stroke();c.setLineDash([])
+        c.shadowBlur=0
       }
-      c.strokeStyle=selected?gold:part?'#e7dabcaa':teal;c.fillStyle=selected?'#98722de8':'#071823b8';c.lineWidth=selected?2.5:1.5
-      const r=Math.max(9,Math.min(this.width*.033,this.height*.024,19));c.rotate(Math.PI/4);c.fillRect(-r*.74,-r*.74,r*1.48,r*1.48);c.strokeRect(-r*.74,-r*.74,r*1.48,r*1.48);c.rotate(-Math.PI/4)
-      c.font=part?'bold 12px sans-serif':'bold 18px sans-serif';c.textAlign='center';c.fillStyle=part?ivory:teal;c.fillText(part?String(i+1):'+',0,part?4:6);c.restore()
+      if(part){
+        c.fillStyle=selected?'#3d2b14e0':'#061824cc'
+        c.strokeStyle=selected?'#fff0c2':'#ecd19cb0';c.lineWidth=selected?2:1.2
+        c.beginPath();c.arc(0,0,r*.82,0,tau);c.fill();c.stroke()
+        c.font='600 11px Georgia,serif';c.textAlign='center';c.fillStyle=selected?'#fff9ea':ivory
+        c.fillText(String(i+1),0,4)
+      }else{
+        c.fillStyle=selected?'#28464fd9':'#0617229e'
+        c.strokeStyle=selected?gold:'#ecd19c85';c.lineWidth=selected?2:1.1
+        c.rotate(Math.PI/4);c.fillRect(-r*.64,-r*.64,r*1.28,r*1.28);c.strokeRect(-r*.64,-r*.64,r*1.28,r*1.28);c.rotate(-Math.PI/4)
+        c.strokeStyle=selected?'#fff7df':gold;c.lineWidth=selected?1.7:1.2
+        const arm=r*.34;c.beginPath();c.moveTo(-arm,0);c.lineTo(arm,0);c.moveTo(0,-arm);c.lineTo(0,arm);c.stroke()
+      }
+      c.restore()
     })
   }
   pick(x:number,y:number){
@@ -270,7 +307,8 @@ export class Plotter {
     if(g.mode==='walk'){
       if(!g.run.services||g.run.taskName)this.beacon(at(g.run.home,0,1,0),g.nearHatch?'进入动力舱':'中央舱门')
       else if(!g.nearHatch)this.flag(at(g.run.home,0,1,0),'动力舱',teal)
-      this.flag(at(g.run.home,0,2.7,-16),'驾驶台',gold);return
+      const helmDist=Math.hypot(g.physics.foot.x,g.physics.foot.z+16)
+      this.flag(at(g.run.home,0,2.7,-16),helmDist<10?'驾驶台':'',gold,helmDist<10?1:.55);return
     }
     const foe=g.target
     if(g.mode==='gun'&&foe){this.flag(at(foe,0,12,0),foe.name,red);return}
