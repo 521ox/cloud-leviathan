@@ -4,7 +4,8 @@ import { Cinema } from './cinema'
 import { Physics } from './physics'
 import { Stream } from './stream'
 import { Voyage } from './sim/voyage'
-import type { Tier, GameView } from './sim/view'
+import type { GameView } from './sim/view'
+import { renderBudget } from './render-budget'
 import { CameraRig } from './camera'
 import { Controls } from './pilot'
 import { Plotter } from './plotter'
@@ -18,7 +19,7 @@ import { autosave, loadCampaign } from './autosave'
 import { advanceFrame } from './runtime'
 
 // Measure the full game, including uploads, combat, animation and all passes.
-// Resist single-frame stalls and leave the HUD and canvas DPR at native scale.
+// Resist single-frame stalls and scale only the scene within the canvas budget.
 function loadProbe(cinema:Cinema){
   let start=0,frames=0,slow=0,fast=0,scale=1
   return (now:number,paused:boolean)=>{
@@ -41,6 +42,8 @@ export async function boot(canvas:HTMLCanvasElement){
   const renderer=new WebGPURenderer({canvas,alpha:false,forceWebGL:!navigator.gpu||location.hash==='#webgl2'})
   await renderer.init()
   const backend='isWebGPUBackend' in renderer.backend?'WebGPU':'WebGL 2'
+  const budget=renderBudget(backend,location.hash==='#eco',navigator,matchMedia('(pointer: coarse)').matches)
+  const {tier}=budget
   const scene=new Scene(),camera=new PerspectiveCamera(42,1,.25,3300)
   const study=new URLSearchParams(location.search).get('study')==='starfall'
   const restored=study?undefined:loadCampaign()
@@ -58,16 +61,15 @@ export async function boot(canvas:HTMLCanvasElement){
   let width=canvas.clientWidth,height=canvas.clientHeight
   function resize(){
     width=canvas.clientWidth;height=canvas.clientHeight
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio,1.5))
+    renderer.setPixelRatio(budget.pixelRatio(window.devicePixelRatio,width,height))
     renderer.setSize(width,height,false);plot.resize(width,height)
     rig.view(.05,width,height,preview,previewTime)
   }
   resize();hud({progress:20,status:'准备光照与渲染管线'})
-  const tier:Tier=location.hash==='#eco'?'low':backend==='WebGPU'?'high':'medium'
-  const cinema=await Cinema.create(renderer,scene,camera,tier)
+  const cinema=await Cinema.create(renderer,scene,camera,budget)
   const probe=loadProbe(cinema)
   const sound=new Soundscape()
-  const stream=new Stream(renderer,scene,tier,cinema,sound,(inside,outside)=>sim.ready(inside,outside))
+  const stream=new Stream(renderer,scene,budget,cinema,sound,(inside,outside)=>sim.ready(inside,outside))
   const effects=new Effects(scene,tier)
   combat=cue=>{
     sound.combat(cue);rig.combat(cue);plot.combat(cue)
@@ -82,7 +84,7 @@ export async function boot(canvas:HTMLCanvasElement){
     hud({status:tasks.join(' · ')||'预热着色器',progress:Math.round(30+55*(models+Number(clouds))/(total+1))})
   }
   const [sky]=await Promise.all([
-    Sky.create(scene,tier==='high').then(s=>{clouds=true;progress();return s}),
+    Sky.create(scene,budget).then(s=>{clouds=true;progress();return s}),
     stream.initial(game.ui.study,(count,n)=>{models=count;total=n;progress()}),
   ]).catch(error=>{
     sound.dispose();pilot.dispose();stream.dispose();contact.dispose();effects.dispose();cinema.dispose();sim.physics.dispose();void renderer.dispose()
@@ -114,9 +116,9 @@ export async function boot(canvas:HTMLCanvasElement){
     sound.update(game,camera,dt)
     stream.update(game,dt,rig.near,environmentTime,preview&&reduced)
     contact.update(game.inHold?stream.hold!.scene:scene,game)
+    effects.update(game,stream.kit)
     if(game.inHold)cinema.draw(stream.hold!.scene,0,0)
     else {
-      effects.update(game,stream.kit)
       if(sky.update(environmentTime,camera,game.region.storm,game.region.poison)&&!preview)sound.thunder()
       cinema.draw(scene,game.region.storm,game.region.poison,game.region.active.get('iris')?.pos)
     }

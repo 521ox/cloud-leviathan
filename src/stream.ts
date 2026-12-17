@@ -7,6 +7,7 @@ import { assetUrl } from './assetUrl.ts'
 import { DeckLibrary } from './fleet/deck'
 import { Captain } from './captain'
 import { warmHatch } from './runtime'
+import type { RenderBudget } from './render-budget'
 import type { Cinema } from './cinema'
 import type { Soundscape } from './audio'
 import { Hold } from './hold'
@@ -123,7 +124,6 @@ export class Stream {
   private treasure?:Object3D
   private props?:GLTF
   private captainKit?:Model
-  private readonly touch=matchMedia('(pointer: coarse)').matches
   get kit(){return this.props?.scene??this.actors.get(homeId)?.kit.result?.scene}
   private shrine?:Model
   private hatchWarm=false
@@ -132,9 +132,10 @@ export class Stream {
   hold?:Hold
   private refresh=0
   private deckState:'idle'|Model|'ready'|'failed'='idle'
-  constructor(renderer:WebGPURenderer,scene:Scene,tier:Tier,private readonly cinema:Cinema,private readonly sound:Soundscape,
+  private releaseKit=false
+  constructor(renderer:WebGPURenderer,scene:Scene,private readonly budget:RenderBudget,private readonly cinema:Cinema,private readonly sound:Soundscape,
     private readonly reportReady:(indoor:boolean,outdoor:boolean)=>void){
-    this.bank=new Shelf(renderer,tier);this.outside=scene;this.tier=tier
+    this.bank=new Shelf(renderer,budget.tier);this.outside=scene;this.tier=budget.tier
   }
   async initial(study:boolean,loaded:(count:number,total:number)=>void){
     const first=[this.bank.want('leviathan',1),this.bank.want('fortress',1),this.bank.want('islands',2)]
@@ -188,7 +189,7 @@ export class Stream {
       const d=game.run.home.pos.distanceTo(island.pos)
       let lod=2
       if(island.id==='iris')lod=2
-      else if(game.physics.bound===island.id||game.physics.flying&&game.rope?.to===island)lod=this.tier==='low'?1:0
+      else if(game.physics.bound===island.id||game.physics.flying&&game.rope?.to===island)lod=this.budget.islandDetail
       else if(d<(this.rocks.get(island.space+'1')?.members.has(island.id)?106:88)&&this.tier!=='low')lod=1
       const model=lod===2?far:this.bank.want('islands',lod)
       const key=island.space+(model.result?lod:2)
@@ -222,6 +223,9 @@ export class Stream {
       this.deckState='failed'
       this.bank.deck.dispose()
       console.warn('Deck finishes unavailable; retaining baked previews.',error)
+    }finally{
+      // The hatch can close while compilation still borrows the outdoor kit.
+      if(!this.actors.has(homeId))this.releaseKit=true
     }
   }
   private fleet(game:GameView,near:boolean){
@@ -290,7 +294,7 @@ export class Stream {
     if(game.mode==='walk'||game.mode==='sail'||game.inHold){
       // The wide sailing view needs only a silhouette. Even on touch/eco,
       // walking uses the dedicated 1K maps rather than distant deck detail.
-      const level=game.mode==='sail'?(near&&this.tier!=='low'?1:2):high&&!this.touch?0:1
+      const level=game.mode==='sail'?(near&&this.tier!=='low'?1:2):high?0:1
       const model=this.bank.want('captain',level)
       if(primary&&model.result&&model!==this.captainKit){
         if(this.captain)this.captain.rebind(model.result)
@@ -319,7 +323,7 @@ export class Stream {
     if(this.hatchWarm||this.preparing){
       const core=this.bank.want('core',this.tier==='high'?0:1)
       if(!this.hold&&core.result){
-        this.hold=new Hold(core.result.scene,()=>this.sound.heartbeat())
+        this.hold=new Hold(core.result.scene,()=>this.sound.heartbeat(),this.budget.mobile?this.budget.shadowSize:1024)
         if(this.deckState==='ready')this.hold.bindDeck(this.bank.deck)
         this.preparing=true
         this.cinema.prepareInterior(this.hold.scene).then(()=>{this.preparing=false},error=>{this.bank.error=error})
@@ -329,6 +333,7 @@ export class Stream {
       this.fleet(game,near);this.terrain(game)
     }else this.unloadOutdoor()
     this.reportReady(!!this.hold&&!this.preparing,this.actors.has(homeId)&&this.rocks.size>0&&(game.ui.study||!!this.captain))
+    this.releaseKit=false
     if(typeof this.deckState==='object')this.bank.used.add(this.deckState)
     this.bank.release(indoors&&!game.transition)
   }
@@ -341,7 +346,7 @@ export class Stream {
     // PC keeps the exact outdoor snapshot resident. Smaller devices evict it
     // once on entry and reload on overload or while opening the return hatch.
     const escaping=!!game.raid?.remaining&&!game.outdoorReady
-    const refresh=game.inHold?this.tier!=='high'&&(changed||game.transition>0||escaping):changed||this.refresh<=0||game.transition>0
+    const refresh=game.inHold?this.tier!=='high'&&(changed||game.transition>0||escaping||this.releaseKit):changed||this.refresh<=0||game.transition>0
     if(refresh){
       this.refreshChunks(game,near);this.refresh=.3
     }
