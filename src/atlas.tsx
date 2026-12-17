@@ -85,7 +85,7 @@ export function VoyageTools({s,p}:{s:Info;p:Pilot}){
     {s.depth>0&&<div className="dive-mist" style={{opacity:s.depth/15}}/>}
     {!s.transition&&!s.flying&&<div className="instincts">
       {s.boosted&&s.mode!=='hold'&&s.mode!=='build'&&<strong>超频 · {Math.ceil(skills.overdrive.duration-s.clock+s.used.overdrive)}s</strong>}
-      {s.mode==='hold'?action('overdrive'):s.docked&&(s.mode==='sail'||s.mode==='gun')&&<>{action('dive')}{action('ram')}</>}
+      {s.mode==='hold'&&!s.raid?action('overdrive'):s.docked&&(s.mode==='sail'||s.mode==='gun')&&<>{action('dive')}{action('ram')}</>}
     </div>}
   </>
 }

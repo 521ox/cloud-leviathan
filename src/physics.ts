@@ -107,6 +107,12 @@ export class Physics {
   get tracers(): readonly Projectile[] { return this.bursts }
   get debris(): readonly Fragment[] { return this.pieces }
 
+  covered(origin:Vector3,foot:Vector3){
+    const direction=this.direction.copy(foot).sub(origin)
+    direction.y+=.85
+    return !!this.surfaces.get(this.bound)!.world.castRay(new R.Ray(origin,direction),1,true,undefined,solid)
+  }
+
   followCamera(shoulder:Vector3,eye:Vector3){
     const segment=eye.clone().sub(shoulder)
     const hit=this.surfaces.get(this.bound)!.world.castRay(new R.Ray(shoulder,segment),1,true,undefined,solid)

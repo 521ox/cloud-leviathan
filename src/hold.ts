@@ -67,6 +67,7 @@ export class Hold {
   private readonly sun = new THREE.SpotLight(0xbce3ff, 1120, 27, .33, .56, 2)
   private readonly pulse = new THREE.PointLight(0xff3921, 60, 11)
   private readonly maintenance = new THREE.PointLight(0xffb544, 0, 4)
+  private readonly lamps: {light:THREE.PointLight;rgb:number}[]=[]
   private cycle = 0
 
   constructor(model: THREE.Group, private readonly heartbeat:()=>void) {
@@ -87,6 +88,7 @@ export class Hold {
     this.scene.add(new THREE.HemisphereLight(0xc4dcf3, 0x744849, .155))
     const lamp = (x: number, y: number, z: number, rgb: number, power: number, range: number) => {
       const light = new THREE.PointLight(rgb, power, range)
+      this.lamps.push({light,rgb})
       light.castShadow = false
       light.position.set(x, y, z)
       this.scene.add(light)
@@ -142,10 +144,15 @@ export class Hold {
     this.update(0, 0, .5, -1, 0)
   }
 
-  update(seconds: number, dt: number, pressure: number, station: number, progress: number, nearby = -1): void {
+  update(seconds: number, dt: number, pressure: number, station: number, progress: number, nearby = -1, escape?:number): void {
+    const hostile=escape!==undefined
+    this.sun.color.setHex(hostile?0xff4329:0xbce3ff)
+    for(const {light,rgb} of this.lamps)light.color.setHex(hostile?0xff5034:rgb)
+    this.scene.fog!.color.setHex(hostile?0x410710:0x0a131a)
+    if(hostile)pressure=1
     const part = (name: string) => this.parts.get(name)!
     const previous = this.cycle
-    this.cycle += dt * (.72 + pressure * .66)
+    this.cycle += dt * (escape?2:.72 + pressure * .66)
     if (dt>0 && (!previous || Math.floor(previous)!==Math.floor(this.cycle))) this.heartbeat()
     const phase = this.cycle * 2 * PI
     const beat = (.5 + .5 * cos(phase)) ** 10 + .48 * (.5 + .5 * cos(phase - 1.38)) ** 17
@@ -154,6 +161,10 @@ export class Hold {
     organ.rotation.z = .026 * sin(phase)
     this.heart.emissiveIntensity = .13 + 1.35 * beat
     this.pulse.intensity = 10 + 36 * beat
+    if(hostile){
+      this.heart.emissiveIntensity+=.65
+      this.pulse.intensity+=55+(escape?165*beat:0)
+    }
     for (const vessel of this.vessels) vessel.emissiveIntensity = .58 + 2.55 * beat
     part('Cirrus').position.x = sin(seconds * .14) * .32
     for (const side of ['Port', 'Starboard']) {

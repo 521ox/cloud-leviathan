@@ -1,33 +1,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { registerHooks } from 'node:module'
-import { existsSync } from 'node:fs'
 import { Vector3 } from 'three'
-import { Voyage } from '../src/sim/voyage.ts'
+import { scene, storage } from './scene.mjs'
 import { at } from '../src/space.ts'
 import { cannon } from '../src/data/weapons.ts'
 import { save, restore, saveKey } from '../src/sim/save.ts'
 import { separate } from '../src/sim/leviathan.ts'
 import { chartRadius, seaRadius } from '../src/data/voyage.ts'
-
-// Resolve the bundler package's extensionless imports against its native WASM.
-const hooks=registerHooks({resolve(spec,context,next){
-  if(spec==='@dimforge/rapier3d')return next(new URL('../node_modules/@dimforge/rapier3d/rapier.js',import.meta.url).href,context)
-  if(context.parentURL?.includes('/rapier3d/')&&spec.startsWith('.')&&!/\.(js|wasm)$/.test(spec)){
-    spec+=existsSync(new URL(spec+'.js',context.parentURL))?'.js':'/index.js'
-  }
-  return next(spec,context)
-}})
-const {Physics}=await import('../src/physics.ts')
-hooks.deregister()
-
-function scene(t){
-  const physics=Physics.create(),game=new Voyage(physics),events=[],zero=new Vector3()
-  t.after(()=>physics.dispose())
-  game.onEvent=e=>events.push({...e,point:e.point?.clone(),time:game.run.clock})
-  const tick=n=>{for(let i=0;i<n;i++)game.update(1/90,zero,0,false,false)}
-  return {physics,game,tick,home:game.run.home,foe:game.target,cues:k=>events.filter(e=>e.kind===k)}
-}
 
 test('unobstructed deck strides never stutter; the rail, a turret and jump landing still collide',t=>{
   const {physics:p,home}=scene(t)
@@ -266,11 +245,6 @@ test('hatch waits for readiness; indoor battles tick at 10 Hz and repair uses he
   assert.ok(Math.abs(game.run.clock-clock-game.holdClock)<1e-8)
 })
 
-function storage(){
-  const data=new Map()
-  return {getItem:k=>data.get(k)??null,setItem:(k,v)=>data.set(k,v),removeItem:k=>data.delete(k)}
-}
-
 test('a mid-flight checkpoint restores campaign, loadout and region on the home deck',t=>{
   const {game,home,foe,tick}=scene(t),r=game.run,slot=storage()
   game.command('act');tick(205)
@@ -284,8 +258,7 @@ test('a mid-flight checkpoint restores campaign, loadout and region on the home 
   save(slot,r)
   const restored=restore(slot)
   assert.ok(restored)
-  const physics=Physics.create(),next=new Voyage(physics,restored)
-  t.after(()=>physics.dispose())
+  const {game:next}=scene(t,restored)
   assert.equal(next.aboard,true);assert.equal(next.rope,null);assert.equal(next.physics.flying,false)
   assert.equal(next.region.active.has('iris'),false)
   assert.deepEqual([restored.home.pos.x,restored.home.heading,restored.home.loadout[1]],[1600,.81,'wall'])

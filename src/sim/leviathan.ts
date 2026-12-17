@@ -5,7 +5,7 @@ import type { Vessel } from './vessel.ts'
 
 export function activate(g:Voyage,id:Skill){
   const r=g.run,s=skills[id]
-  if(id==='overdrive'?!g.inHold:!g.aboard||!['sail','gun'].includes(g.mode))return
+  if(id==='overdrive'?!g.inHold||g.raid:!g.aboard||!['sail','gun'].includes(g.mode))return
   if(r.cooldown(id))return g.toast(`${s.name}冷却中 · ${Math.ceil(r.cooldown(id))} 秒`)
   if(r.endurance<s.cost)return g.toast(`体力不足 · ${s.name}需要 ${s.cost} 点`)
   if(id!=='overdrive'&&(r.diving||r.charging))return g.toast('等待巨兽完成当前动作')
@@ -60,7 +60,7 @@ function push(h:Hull,normal:Vector2,distance:number){
 
 export function separate(g:Voyage){
   const {ships,home}=g.run
-  const hulls=ships.map(footprint)
+  const hulls=ships.filter(s=>!s.looted).map(footprint)
   // A third hull or the sea boundary can displace an earlier contact.
   for(let pass=0;pass<32;pass++){
     let moved=false
@@ -70,7 +70,7 @@ export function separate(g:Voyage){
       const distance=(hit.depth+.01)/2
       push(a,hit.normal,-distance);push(b,hit.normal,distance)
       moved=true
-      if(a.ship===home&&g.run.charging&&!b.ship.looted&&b.ship.hull>0&&hit.normal.dot(a.forward)>.5)strike(g,b.ship,a.forward)
+      if(a.ship===home&&g.run.charging&&b.ship.hull>0&&hit.normal.dot(a.forward)>.5)strike(g,b.ship,a.forward)
     }
     if(!moved)break
   }

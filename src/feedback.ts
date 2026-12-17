@@ -8,6 +8,6 @@ export type CombatCue = Readonly<{
   point:Position
   slot?:number
   joint?:boolean
-} & ({kind:Skill}|{kind:'incoming';speed:number}|{kind:'fire'|'flak'|'impact'|'intercept'|'loaded'})>
+} & ({kind:Skill}|{kind:'incoming';speed:number}|{kind:'fire'|'flak'|'impact'|'intercept'|'loaded'|'lock'|'alarm'|'detonate'})>
 
 export type SimEvent = CombatCue | {readonly kind:'mode'} | {readonly kind:'notice';readonly text:string;readonly seconds:number}

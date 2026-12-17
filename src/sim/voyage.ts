@@ -10,6 +10,7 @@ import { Session } from './session.ts'
 import { Combat, aimPoint, gunnery, impacts } from './combat.ts'
 import { navigate } from './navigation.ts'
 import { advanceRope, contact, interact, zip } from './crew.ts'
+import { advanceRaid, raidAction, raidTip, type Raid } from './raid.ts'
 import { place } from './building.ts'
 import type { VesselView } from './view.ts'
 import { chartRadius, islandRange, skills, type Skill } from '../data/voyage.ts'
@@ -40,6 +41,7 @@ export class Voyage {
   station=-1
   progress=0
   task=-1
+  raid:Raid|null=null
   rope: {from:Frame;to:Frame;start:Vector3;end:Vector3;time:number;mine?:Island}|null=null
   onEvent:(event:SimEvent)=>void=()=>{}
   emit(event:SimEvent){this.ui.receive(event);this.onEvent(event)}
@@ -84,7 +86,7 @@ export class Voyage {
     const bonus=Math.max(0,Math.min(clock,used.overdrive+skills.overdrive.duration)-Math.max(home.firedAt,used.overdrive))
     return Math.max(0,home.mainGun.reload-(clock-home.firedAt)-bonus)
   }
-  get nearHatch(){return this.aboard && this.physics.foot.length()<3.35}
+  get nearHatch(){return (this.aboard||!!this.raid&&!this.inHold)&&this.physics.foot.length()<3.35}
   get zipTarget():Vessel|Island|undefined {
     const foe=this.target
     if(foe?.boardable && foe.pos.distanceTo(this.run.home.pos)<=boardRange) return foe
@@ -105,11 +107,9 @@ export class Voyage {
   get action(){
     if(this.physics.flying)return '滑索航行中'
     if(this.transition)return this.inHold?'返回背甲':'舱门开启中'
+    if(this.raid)return raidAction(this,this.raid)
     if(this.inHold) return this.station>=0?stations[this.station].verb:this.physics.foot.z>8?'返回甲板':'靠近检修站'
-    if(!this.aboard){
-      const f=this.world
-      return this.recovered?'返回母舰':f instanceof Vessel?'夺取战利品':'搜寻图纸'
-    }
+    if(!this.aboard)return this.recovered?'返回母舰':'搜寻图纸'
     if(this.mode==='gun')return this.reload>0?`装填 ${(Math.ceil(this.reload*10)/10).toFixed(1)}s`:'开炮'
     if(this.mode==='build')return '确认建造'
     if(this.mode==='walk'){
@@ -123,6 +123,7 @@ export class Voyage {
   get tip(){
     if(this.transition)return '液压舱门 · '+(this.indoorReady||this.inHold?'正在开启':'准备动力舱')
     if(this.physics.flying)return '滑索已连接 · 自动着陆'
+    if(this.raid)return raidTip(this,this.raid)
     if(this.mode==='hold')return this.station>=0?'按住交互键完成检修':this.physics.foot.z>8?'左右检修阀门与滤芯 · 沿中间斜坡下行':'检修后沿中央斜坡返回上层'
     if(!this.aboard)return this.action==='返回母舰'?'战利品已装载':'走到宝箱前，按交互键开启'
     if(this.mode==='walk')return this.nearHatch?'背甲中央 · 液压舱门':'走近船舵、舱门或重炮进行交互'
@@ -144,6 +145,7 @@ export class Voyage {
     if(c==='respawn'&&this.run.ended){
       this.combat.reset();this.battleRemainder=0
       this.run.respawn()
+      this.raid=null;this.indoorRequest=false;this.station=-1
       this.rope=null;this.task=-1;this.transition=0;this.progress=0
       this.physics.enter(homeId,new Vector3(0,0,2));this.changeMode('sail');return
     }
@@ -180,11 +182,15 @@ export class Voyage {
         this.battle(this.battleRemainder,move,0,false)
         this.battleRemainder=0
       }
-      if(!this.run.ended)contact(this,dt,hold)
+      if(this.raid&&!this.run.ended)advanceRaid(this,this.raid,dt)
+      if(!this.run.ended&&this.inHold)contact(this,dt,hold)
       return
     }
     this.battle(dt,move,steer,jump)
-    if(!this.ui.study&&!this.stopped)contact(this,dt,hold)
+    if(this.ui.study||this.stopped)return
+    if(this.raid)advanceRaid(this,this.raid,dt)
+    advanceRope(this,dt)
+    contact(this,dt,hold)
   }
   private battle(dt:number,move:Vector3,steer:number,jump:boolean){
     this.run.clock+=dt
@@ -192,7 +198,6 @@ export class Voyage {
     navigate(this,dt,steer);gunnery(this)
     const hits=this.inHold?this.physics.stepBattle(dt):this.physics.step(dt,move,jump)
     impacts(this,hits)
-    advanceRope(this,dt)
     if(this.run.home.hull<=0)this.run.ended=true
   }
 }

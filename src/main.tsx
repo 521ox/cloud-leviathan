@@ -6,6 +6,8 @@ import type { Command } from './sim/voyage'
 import { gunLabel, hud, repairBar, speedReadout, useHud, type Info, type Pilot } from './hud'
 import './style.css'
 import { VoyageTools } from './atlas'
+import { escapeTime } from './data/raid'
+import { RaidHud } from './raid-hud'
 
 function Identity(){return <div className="identity"><Crest/><div><h1>云海巨兽</h1><span>LEVIATHAN</span></div></div>}
 const chapters=['初航','筑垒','脉动','接舷','追猎','归航']
@@ -20,7 +22,7 @@ function Readout({s,p}:{s:Info;p:Pilot}){
         <button title="设置与航行手册" aria-label="设置与航行手册" onClick={()=>p.command('pause')}><Icon name="settings"/></button>
       </div>
     </header>
-    {s.mode!=='build'&&<section className="objective">
+    {s.raid?<RaidHud s={s}/>:s.mode!=='build'&&<section className="objective">
       <div className="objective-title"><i className="diamond"/>{s.mode==='hold'?'动力舱检修':s.docked?`航程 ${['Ⅰ','Ⅱ','Ⅲ','Ⅳ','Ⅴ','Ⅵ'][s.quest]} · ${chapters[s.quest]}`:s.place}</div>
       {s.mode==='hold'?<div className="faults">
         <strong>故障程度 · 越低越好</strong>
@@ -99,9 +101,9 @@ function Commands({s,p}:{s:Info;p:Pilot}){
       {s.docked&&button('deck',walk?'helm':'deck',walk?'宏观掌舵':'甲板漫游','Tab')}
       {s.docked&&!gun&&button('build','build','要塞建造','B')}
       {gun&&button('aim','gun',aims[s.aim],'T')}
-      {button('act',gun?'cannon':hold?'tool':s.action==='进入动力舱'?'heart':s.action==='返回母舰'?'back':'hook',s.action,'E',true)}
+      {walk&&s.raid?.seconds?button('zip','zip',s.action,'Q',true):button('act',s.raid?'heart':gun?'cannon':hold?'tool':s.action==='进入动力舱'?'heart':s.action==='返回母舰'?'back':'hook',s.action,'E',true)}
       {s.docked&&button('gun',gun?'back':'gun',gun?'退出炮位':'操控主炮','F')}
-      {!hold&&(!gun||s.boardReady)&&s.action!=='返回母舰'&&button('zip','zip',s.zipName,'Q',false,s.canZip?'ready':'')}
+      {!hold&&!s.raid?.seconds&&(!gun||s.boardReady)&&s.action!=='返回母舰'&&button('zip','zip',s.zipName,'Q',false,s.canZip?'ready':'')}
       {walk&&<button className="jump" title="跳跃" onClick={p.jump}><Icon name="jump"/></button>}
     </nav>}
     <div className="hint">{hint||<><kbd>W</kbd><kbd>S</kbd> 步速 <i/><kbd>A</kbd><kbd>D</kbd> 转向 <i/> 拖动环视</>}</div>
@@ -117,13 +119,14 @@ function Help({s,p}:{s:Info;p:Pilot}){
     <div className="section-title"><h2>{s.ended?'巨兽失去动力':s.victory?'航路已打通':'航行手册'}</h2>{!s.ended&&<button aria-label="关闭" onClick={close}><Icon name="close"/></button>}</div>
     {s.ended?<p>救援队将把巨兽拖回曙光群岛，已收集的材料和蓝图会保留。</p>:s.victory?<p>两座掠夺者要塞均已攻破，古代图纸已入库。你可以继续探索浮空群岛。</p>:<>
       <h3>航行与采集</h3><p>W / S 加减档，A / D 转向，空格停船。单击画面锁定鼠标环视，Esc 释放，滚轮缩放，R 复位。触屏用左侧摇杆，拖动环视，双指缩放。靠近岛屿按 E 采矿，145 米内按 Q 登岛。</p>
-      <h3>建造与维护</h3><p>B 选择模块，再点甲板锚点建造。Tab 切换甲板与掌舵视角。WASD 行走，Shift 奔跑，空格跳跃。在中央舱门按 E 进舱，靠近设备长按 E 检修。进舱后战斗仍在继续，留意来袭警报。</p>
+      <h3>建造与维护</h3><p>B 选择模块，再点甲板锚点建造。Tab 切换甲板与掌舵视角。WASD 行走，Shift 奔跑，空格跳跃。在破晓号中央舱门按 E 进舱，靠近设备长按 E 检修。进舱后战斗仍在继续，留意来袭警报。</p>
       <h3>猎杀与接舷</h3><p>F 操炮，T 切换舰体、主炮与关节，点击或按 E 发射。多门重炮依次齐射，防空机枪自动拦截。击伤关节、摧毁主炮或将舰体打到 55% 以下后，在 165 米内按 Q 接舷夺宝。</p>
+      <p>避开警戒炮红圈，在敌舰中央舱门按 E 潜入，沿斜坡下行，靠近心脏按 E 过载。{escapeTime} 秒内原路上楼，按 E 返回甲板，冲到舰尾按 Q 滑索撤回破晓号，落地后获得战利品。</p>
       <div className="spec">{backend}　·　{tier&&tiers[tier]}画质　·　单机航程</div>
       <button className="subtle" aria-pressed={!muted} onClick={toggleSound}>游戏声音：{muted?'已关闭':'已开启'}（M）</button>
       <button className="subtle" onClick={p.quality}>{location.hash==='#eco'?'恢复自适应画质':'切换流畅画质'}（重新加载）</button>
       {p.campaign&&<button className="subtle" onClick={p.campaign.restart}>重新开始航程</button>}
-      <h3>航海图与巨兽</h3><p>N 或点雷达开关航海图。C 潜云避炮，V 向前冲撞破甲。动力舱内按 G 拉闸超频，航速和装填效率加倍，锅炉与齿轮故障加剧。</p>
+      <h3>航海图与巨兽</h3><p>N 或点雷达开关航海图。C 潜云避炮，V 向前冲撞破甲。仅在破晓号动力舱内可按 G 拉闸超频，航速和装填效率加倍，锅炉与齿轮故障加剧。</p>
     </>}
     <button className="primary" onClick={close}>{s.ended?'返回出发港':'继续航行'}</button>
   </dialog>
@@ -139,7 +142,7 @@ function Interface(){
   return <div className={`overlay ${s.mode} ${s.transition?'transition':''}`}>
     <VoyageTools s={s} p={p}/>
     <Readout s={s} p={p}/>
-    {s.mode==='build'?<Builder s={s} p={p}/>:<>{s.mode!=='hold'&&<Status s={s} p={p}/>}<Commands s={s} p={p}/></>}
+    {s.mode==='build'?<Builder s={s} p={p}/>:<>{s.mode!=='hold'&&!s.raid&&<Status s={s} p={p}/>}<Commands s={s} p={p}/></>}
     {s.toast&&<div className="toast" role="status"><i className="diamond"/>{s.toast}</div>}
     {s.transition&&<div className="crossing" role="status">{s.mode==='hold'?'正在返回甲板':'正在进入动力舱'}<div className="loading"/></div>}
     {(s.paused||s.ended||s.victory)&&<Help s={s} p={p}/>}

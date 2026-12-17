@@ -39,7 +39,7 @@ export class Contact {
       }
     }else{
       for(const ship of g.run.ships){
-        if(ship.pos.distanceTo(g.run.home.pos)>350)continue
+        if(ship.looted||ship.pos.distanceTo(g.run.home.pos)>350)continue
         ship.loadout.forEach((part,i)=>{
           if(!part)return
           const slot=slots[i]

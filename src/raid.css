@@ -1,0 +1,8 @@
+.raid{font-size:clamp(12px,1vw,16px);color:var(--fresh)}
+.raid .objective-title:after{display:none}
+.raid strong{font:800 1.26em var(--sans);letter-spacing:.04em;color:var(--danger)}
+.raid .threat{color:var(--danger)}
+.raid-health{display:flex;align-items:center;gap:6px;color:var(--bone);margin:5px 0;white-space:nowrap}
+.raid-health .icon{color:var(--danger);font-size:1.25em}
+.raid-health span{width:4.5em;height:5px;background:#020f19cf}
+.raid-health i{display:block;height:100%;background:var(--danger)}

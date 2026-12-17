@@ -3,11 +3,12 @@ import type { Tier, GameView } from '../sim/view.ts'
 import type { CombatCue } from '../feedback.ts'
 import { Mist } from './mist.ts'
 import { cableHeight } from '../space.ts'
+import { blastRadius, sentry, warning } from '../data/raid.ts'
 
 const { sin, cos, PI }=Math
 const axis=new T.Vector3(0,0,1)
 const up=new T.Vector3(0,1,0)
-const lifetime={fire:1.25,impact:3.6,flak:.15,intercept:.72}
+const lifetime={fire:1.25,impact:3.6,flak:.15,intercept:.72,detonate:4.5}
 type Blast={kind:keyof typeof lifetime; point:T.Vector3; direction:T.Vector3; at:number}
 
 export class Effects {
@@ -91,7 +92,8 @@ export class Effects {
   }
 
   combat({kind,point,owner}:CombatCue):void {
-    if(kind==='incoming'||kind==='loaded'||kind==='ram'||kind==='dive'||kind==='overdrive')return
+    if(kind==='incoming'||kind==='loaded'||kind==='lock'||kind==='alarm')return
+    if(kind==='ram'||kind==='dive'||kind==='overdrive')return
     const direction=up.clone(), physics=this.voyage?.physics
     if(physics&&(kind==='fire'||kind==='flak')){
       let nearest=Infinity
@@ -114,8 +116,8 @@ export class Effects {
   }
 
   private blast({kind,point:p,direction,at}:Blast,t:number){
-    const a=this.a,b=this.b,impact=kind==='impact',cold=kind==='intercept',launch=kind==='fire'
-    const size=impact?1:launch?.62:cold?.52:.23
+    const a=this.a,b=this.b,impact=kind==='impact'||kind==='detonate',cold=kind==='intercept',launch=kind==='fire'
+    const size=kind==='detonate'?3.4:impact?1:launch?.62:cold?.52:.23
     const flash=Math.max(0,1-t/(impact?.38:launch?.24:.15))
     if(flash>0){
       this.light.add(p.x,p.y,p.z,size*(14+24*flash),cold?2:9,cold?6:2.4,cold?10:.25,flash**3)
@@ -181,6 +183,20 @@ export class Effects {
     const metal=this.debris, o=this.temp, a=this.a, b=this.b
     this.light.begin(); this.ash.begin(); for(const mesh of this.batches)mesh.count=0
     this.tether(voyage)
+    const raid=voyage.raid
+    if(raid?.lock){
+      const frame=raid.foe.matrix,charge=1-raid.reload/warning
+      a.copy(sentry).applyMatrix4(frame)
+      b.copy(raid.lock);b.y=.12;b.applyMatrix4(frame)
+      this.stroke(this.cable,a,b,.033+.04*charge,6,.035,.01)
+      this.light.add(a.x,a.y,a.z,1+charge*2,8,.12,.02,1)
+      this.light.add(b.x,b.y,b.z,blastRadius*2,5,.05,.01,.32+charge*.5)
+      this.dir.copy(up).transformDirection(frame)
+      for(const radius of [blastRadius,blastRadius*(1-charge)]){
+        this.wave(b,this.dir,radius,1,false)
+        this.rings.setColorAt(this.rings.count-1,this.color.setRGB(6,.08,.01))
+      }
+    }
     if(this.wasRiding&&!voyage.physics.flying)this.landedAt=voyage.run.clock
     this.wasRiding=voyage.physics.flying
     const since=voyage.run.clock-this.landedAt

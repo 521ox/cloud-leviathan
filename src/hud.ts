@@ -53,6 +53,7 @@ export function snapshot(g:GameView){
     ore:g.run.ore,steel:g.run.steel,plans:g.run.plans,weight:g.run.home.weight,objective:g.run.objective,
     quest:g.run.quest,
     toast:g.ui.notice,docked:g.aboard,transition:g.transition>0,
+    raid:g.raid&&{hp:g.raid.hp,seconds:Math.ceil(g.raid.remaining),locked:!!g.raid.lock,covered:g.raid.covered},
     faultLevels:g.run.faults.map(Math.round),station:g.station,
     enemy:foe?.name,enemyHp:foe?.hull??0,enemyDist:distance,engaged:foe?.awake||g.mode==='gun',
     inRange:distance<=g.range,weak:foe?.boardable,aim:g.ui.aim,cannon:foe?.cannon,part:g.ui.part,slot,selected:g.ui.selected,

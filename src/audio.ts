@@ -357,6 +357,19 @@ export class Soundscape {
         m.hit('air',2200,300,.42,.28)
         m.hit('sine',70,165,.18,1.6,0,.12)
         break
+      case 'lock':
+        m.hit('sine',620,970,.12,.32,pan)
+        m.hit('triangle',880,1320,.1,.32,pan,.29)
+        break
+      case 'alarm':
+        m.hit('triangle',310,660,.095,.29,0)
+        m.hit('sine',92,43,.2,.22,0,.13)
+        break
+      case 'detonate':
+        m.hit('air',1850,65,1,2.4,pan)
+        m.hit('sine',115,28,.32,2,pan)
+        m.hit('air',250,52,1,2.8,-pan,.21)
+        break
       case 'fire':
         m.hit('sine',136,34,.24*v,.89,pan)
         m.hit('air',1300,120,.89*v,.65,pan)

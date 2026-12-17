@@ -5,6 +5,7 @@ import { positionLocal, uniform, vec3 } from 'three/tsl'
 import { angleDelta, homeId, socket } from './space.ts'
 import { flightSeconds, type Salvo, type Defense } from './data/weapons.ts'
 import { weapon } from './data/modules.ts'
+import { sentry } from './data/raid.ts'
 import type { GameView, VesselView, Tier } from './sim/view.ts'
 import { Mist } from './fleet/mist.ts'
 import { Wisps } from './fleet/wisps.ts'
@@ -90,6 +91,7 @@ export class ShipView {
   private readonly direction=new T.Vector3()
   private readonly rotors:T.Object3D[]=[]
   private readonly guns:Gun[]=[]
+  private readonly guard?:{yaw:T.Object3D;barrel:T.Object3D}
   private hasFlak=false
   private readonly stacks:T.Vector3[]=[]
   private readonly burns:T.Vector3[]=[]
@@ -121,6 +123,11 @@ export class ShipView {
     this.finish(body,this.bodyPaint)
     body.getObjectByName('hatch_interior_entry')!.add(hatch)
     deck.add(helm); this.root.add(deck)
+    if(this.enemy){
+      const mount=this.part('flak')
+      mount.position.set(sentry.x,0,sentry.z);deck.add(mount)
+      this.guard={yaw:mount.getObjectByName('flak_base')!,barrel:mount.getObjectByName('flak_barrel')!}
+    }
     this.finish(hatch,this.kitPaint); this.finish(deck,this.kitPaint)
     this.puffs=tier==='high'?13:tier==='medium'?9:5
     this.smoke=new Mist(ship.loadout.length*13*2,false)
@@ -218,6 +225,7 @@ export class ShipView {
 
   update(voyage:GameView,delta:number):void {
     const s=this.ship, t=voyage.run.clock, speed=abs(s.speed), dt=voyage.stopped?0:delta
+    if(s.looted){this.root.visible=false;return}
     this.root.matrix.copy(s.matrix); this.root.matrixWorldNeedsUpdate=true
     if(s.revision!==this.revision)this.refit()
     this.walk.setEffectiveTimeScale(.19+speed*.099).setEffectiveWeight(.13+.87*Math.min(speed/6,1))
@@ -232,8 +240,14 @@ export class ShipView {
     this.mixer.update(dt)
     const shot=t-s.firedAt, kick=Math.exp(-shot*7)*sin(shot*17)
     this.recoil.position.y=this.restY+.19*sin(t*1.03)-.9*kick-1.2*Math.exp(-age*5)*sin(age*10)
-    const open=this.enemy?0:voyage.inHold?1-voyage.transition:voyage.transition
+    const raid=voyage.raid
+    const open=this.enemy?Number(s.boardable||raid?.foe===s):raid?0:voyage.inHold?1-voyage.transition:voyage.transition
     this.lid.rotation.x=1.68*T.MathUtils.smoothstep(open,0,1)
+    if(this.guard&&raid?.foe===s){
+      const d=this.direction.copy(raid.lock??voyage.physics.foot).sub(sentry)
+      this.guard.yaw.rotation.y=Math.atan2(-d.x,-d.z)
+      this.guard.barrel.rotation.x=Math.atan2(d.y+.3,Math.hypot(d.x,d.z))
+    }
     const turn=angleDelta(s.heading-this.heading); this.heading=s.heading
     this.wheel.rotation.z-=turn*3.6
     for(const rotor of this.rotors)rotor.rotation.z+=dt*(2.85+speed*.26+.4*sin(t))

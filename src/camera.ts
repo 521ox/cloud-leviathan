@@ -49,7 +49,8 @@ export class CameraRig {
   get portraits(){return portraits.length}
   enter(){
     const game=this.g
-    this.yaw=this.heading=this.targetHeading=0;this.pitch=this.targetPitch=game.inHold?-.17:-.12
+    this.yaw=this.heading=this.targetHeading=game.raid?.remaining&&!game.aboard?Math.PI:0
+    this.pitch=this.targetPitch=game.inHold?-.17:game.raid&&!game.aboard?-.31:-.12
     this.following=false
     this.firedAt=this.connectedAt=-10
     if(game.mode==='sail'&&this.previous==='walk'){this.orbit=this.targetOrbit=.45;this.height=this.targetHeight=1.14;this.distance=172}
@@ -80,6 +81,10 @@ export class CameraRig {
   }
   combat=(cue:CombatCue)=>{
     const g=this.g
+    if(cue.kind==='detonate'){
+      const source=cue.point.clone().applyMatrix4(g.run.home.matrix.clone().invert())
+      this.yaw=this.heading=this.targetHeading=Math.atan2(source.x,-source.z)
+    }
     if(this.motion.matches||g.ui.study)return
     if(cue.kind==='impact'&&cue.target===homeId)this.damagedAt=g.run.clock
     else if(g.mode==='gun'&&cue.owner===homeId){
@@ -113,6 +118,7 @@ export class CameraRig {
       fov=lens.fov;near=.08
     }else if(g.physics.flying&&g.rope){
       const d=at(g.rope.to).sub(at(g.rope.from)).normalize()
+      if(g.raid?.remaining)d.negate()
       eye.copy(p).addScaledVector(d,-6).addScaledVector(d.clone().cross(up),2.5);eye.y+=3.8
       look.copy(p).addScaledVector(d,4.5);look.y+=.3;fov=66
     }else if(g.inHold){
@@ -156,7 +162,7 @@ export class CameraRig {
       this.follow(base,dt)
       const dir=f.clone();dir.y=Math.tan(this.pitch);dir.normalize()
       eye.copy(this.anchor).addScaledVector(dir,-4.6);eye.y+=1.1
-      if(!g.aboard)eye.addScaledVector(side(this.heading),1.34)
+      if(!g.aboard&&!g.raid)eye.addScaledVector(side(this.heading),1.34)
       look.copy(this.anchor).addScaledVector(dir,3.2)
       if(g.transition){eye.lerp(new Vector3(.3,3.2,2.6),g.transition);look.lerp(new Vector3(),g.transition)}
       g.physics.followCamera(base,eye)

@@ -2,6 +2,7 @@ import { PerspectiveCamera, Vector3 } from 'three/webgpu'
 import { at, cacheSite, homeId, slots } from './space'
 import type { CombatCue } from './feedback'
 import { catalogue, stations } from './data/modules'
+import { extraction, sentry } from './data/raid'
 import type { GameView } from './sim/view'
 
 const tau=2*Math.PI, deg=180/Math.PI, ivory='#f6efd8', gold='#f7cf83', teal='#75e4db', red='#ff7359'
@@ -161,25 +162,42 @@ export class Plotter {
     }
     c.restore()
   }
+  private waypoint(point:Vector3,name:string,tint:string){
+    const mark=this.project(point.clone()),c=this.ctx
+    if(mark.front&&mark.x>48&&mark.x<this.width-48&&mark.y>88&&mark.y<this.height-90){
+      this.flag(point,name,tint)
+      return
+    }
+    const left=point.applyMatrix4(this.cam.matrixWorldInverse).x<0
+    c.save();c.translate(left?12:this.width-12,this.height*.51)
+    c.font='600 13px system-ui,sans-serif';c.textAlign=left?'left':'right'
+    const label=left?'‹  '+name:name+'  ›',width=c.measureText(label).width+18
+    c.fillStyle='#071923df';c.fillRect(left?0:-width,-16,width,26)
+    c.fillStyle=tint;c.fillText(label,left?9:-9,2);c.restore()
+  }
   private serviceMarkers(){
-    const g=this.game,c=this.ctx,upper=g.physics.foot.y>2
+    const g=this.game,upper=g.physics.foot.y>2
     stations.forEach((s,i)=>{
       if(g.station>=0?i!==g.station:upper!==(s.y>0))return
       const markerHeight=this.width<=420&&i===g.station?1.52:1.99
       const point=new Vector3(s.x,s.y+markerHeight,s.z+(i===0?.73:.26))
-      const mark=this.project(point.clone())
       const tint=i===g.station?teal:g.run.faults[i]>70?red:gold
-      if(mark.front&&mark.x>48&&mark.x<this.width-48&&mark.y>88&&mark.y<this.height-90){
-        this.flag(point,s.name,tint)
-        return
-      }
-      const left=point.applyMatrix4(this.cam.matrixWorldInverse).x<0
-      c.save();c.translate(left?12:this.width-12,this.height*.51)
-      c.font='600 13px system-ui,sans-serif';c.textAlign=left?'left':'right'
-      const label=left?'‹  '+s.name:s.name+'  ›',width=c.measureText(label).width+18
-      c.fillStyle='#071923df';c.fillRect(left?0:-width,-16,width,26)
-      c.fillStyle=tint;c.fillText(label,left?9:-9,2);c.restore()
+      this.waypoint(point,s.name,tint)
     })
+  }
+  private raidMarkers(raid:NonNullable<GameView['raid']>){
+    const g=this.game,p=g.physics.foot
+    if(g.inHold){
+      if(!raid.remaining)this.waypoint(new Vector3(0,3.6,-5.9),'敌舰心脏',red)
+      else if(p.z<8){
+        const ramp=Math.abs(p.x)>2.5&&p.y<2
+        this.waypoint(ramp?new Vector3(0,1,-1):new Vector3(0,5,9),ramp?'中央斜坡':'上层舱门',teal)
+      }
+      return
+    }
+    if(raid.lock)this.flag(at(raid.foe,sentry.x,3.2,sentry.z),'警戒炮',red)
+    if(raid.remaining)this.waypoint(at(raid.foe,0,1.5,extraction.z),'撤离滑索',teal)
+    else if(!g.nearHatch)this.waypoint(at(raid.foe,0,1.3,0),'中央舱门',gold)
   }
   private build(){
     const g=this.game,c=this.ctx
@@ -203,10 +221,11 @@ export class Plotter {
     c.clearRect(0,0,this.width,this.height)
     if(g.mode==='gun'||t<this.incoming)this.battle(t)
     if(g.mode==='build'){this.build();return}
-    if(g.inHold){this.serviceMarkers();return}
+    if(g.inHold){if(g.raid)this.raidMarkers(g.raid);else this.serviceMarkers();return}
     if(g.physics.flying)return
     this.compass(g.mode==='sail'?g.run.home.heading:bearing(this.cam.getWorldDirection(this.face)))
     if(t>=this.next){this.chart();this.next=t+.09}
+    if(g.raid){this.raidMarkers(g.raid);return}
     if(!g.aboard){if(!g.recovered)this.flag(at(g.world,cacheSite.x,1.58,cacheSite.z),'图纸宝箱',gold);return}
     if(g.mode==='walk'){
       if(!g.nearHatch)this.flag(at(g.run.home,0,1,0),'动力舱',teal)

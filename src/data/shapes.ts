@@ -1,6 +1,7 @@
 import { Quaternion, Vector3 } from 'three'
 import { cacheSite, homeId, radii, type Frame } from '../space.ts'
-import { stations } from './modules.ts'
+import { building, stations } from './modules.ts'
+import { sentry } from './raid.ts'
 
 type Box={kind:'box';x:number;y:number;z:number;width:number;height:number;depth:number;group?:'crew'|'solid';rotation?:Quaternion}
 type Shape=Box|{kind:'joint';x:number;y:number;z:number;radius:number}|{kind:'ground';x:number;y:number;z:number;radius:number;height:number}
@@ -21,7 +22,7 @@ const hold=[...rails(13),box(0,-.5,0,24,1,26),box(0,2,9.5,24,4,7),box(0,4,-6,6,8
   {...box(center.x,center.y,center.z,5,.4,Math.sqrt(80)),rotation},
 ]
 const decks:Record<string,readonly Shape[]>={[homeId]:hull}
-const enemy=[...hull,cache]
+const enemy=[...hull,box(sentry.x,1,sentry.z,building.width,2,building.depth,'crew')]
 const landmarks:Record<string,readonly Shape[]>={iris:[box(2.2,3,-.2,2.7,6,2.7),box(-2.65,2,0,1.65,4,1.6)]}
 
 export function shapes({space,id}:Frame):readonly Shape[]{

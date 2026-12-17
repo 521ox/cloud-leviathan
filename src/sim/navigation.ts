@@ -25,6 +25,7 @@ export function navigate(g:Voyage,dt:number,steer:number){
   else a.speed+=(cruise-a.speed)*(1-Math.exp(-dt*(a.speed>35?6:1.5)))
   opponents(g,dt)
   for(const s of g.run.ships){
+    if(s.looted)continue
     s.joint=Math.max(0,s.joint-dt)
     s.velocity.set(Math.sin(s.heading)*s.speed,0,-Math.cos(s.heading)*s.speed);s.pos.addScaledVector(s.velocity,dt)
     if(s!==a&&s.pos.length()>seaRadius)s.pos.setLength(seaRadius-1)
@@ -38,6 +39,6 @@ export function navigate(g:Voyage,dt:number,steer:number){
     }
   }
   separate(g)
-  for(const s of g.run.ships)s.pose(g.run.clock)
+  for(const s of g.run.ships)if(!s.looted)s.pose(g.run.clock)
   g.region.chunks(g)
 }

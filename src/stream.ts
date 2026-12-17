@@ -186,9 +186,9 @@ export class Stream {
     const high=this.tier==='high'
     for(const s of game.run.ships){
       const distance=s.pos.distanceTo(home.pos), isHome=s===home
-      const rider=physics.bound===s.id||game.rope?.to===s
+      const rider=physics.bound===s.id||game.rope?.to===s||game.raid?.foe===s
       const old=this.actors.get(s.id)
-      if(!isHome && !rider && distance>1000){old?.view.dispose();this.actors.delete(s.id);continue}
+      if(s.looted||(!isHome && !rider && distance>1000)){old?.view.dispose();this.actors.delete(s.id);continue}
       // A moving hull fills the same number of pixels as a stationary one.
       // On foot only the deck needs close detail, not the creature beneath it.
       const zoomed=game.mode==='sail'&&near
@@ -244,7 +244,7 @@ export class Stream {
   }
   private refreshChunks(game:GameView,near:boolean){
     const indoors=game.inHold
-    this.hatchWarm=indoors||game.indoorRequest||(game.mode==='walk'&&game.aboard&&game.physics.foot.length()<(this.hatchWarm?12:7))
+    this.hatchWarm=indoors||game.indoorRequest||(game.mode==='walk'&&(game.aboard||game.raid!==null)&&game.physics.foot.length()<(this.hatchWarm?12:7))
     if(this.hatchWarm||this.preparing){
       const core=this.bank.want('core',this.tier==='high'?0:1)
       if(!this.hold&&core.result){
@@ -253,7 +253,7 @@ export class Stream {
         this.cinema.prepareInterior(this.hold.scene).then(()=>{this.preparing=false},error=>{this.bank.error=error})
       }
     }else this.unloadHold()
-    if(!indoors||game.transition){
+    if(!indoors||game.transition||game.raid?.remaining){
       this.fleet(game,near);this.terrain(game)
     }else this.unloadOutdoor()
     this.reportReady(!!this.hold&&!this.preparing,this.actors.has(homeId)&&this.rocks.size>0)
@@ -266,19 +266,20 @@ export class Stream {
     const changed=game.physics.bound!==this.prevBound
     this.prevBound=game.physics.bound
     // PC keeps the exact outdoor snapshot resident. Smaller devices evict it
-    // once on entry and only reload it while the return hatch is opening.
-    const refresh=game.inHold?this.tier!=='high'&&(changed||game.transition>0):changed||this.refresh<=0||game.transition>0
+    // once on entry and reload on overload or while opening the return hatch.
+    const escaping=!!game.raid?.remaining&&!game.outdoorReady
+    const refresh=game.inHold?this.tier!=='high'&&(changed||game.transition>0||escaping):changed||this.refresh<=0||game.transition>0
     if(refresh){
       this.refreshChunks(game,near);this.refresh=.3
     }
-    if(game.inHold){this.hold!.update(game.holdClock,dt,game.run.faults[0]/100,game.task,game.progress,game.station);return}
+    if(game.inHold){this.hold!.update(game.holdClock,dt,game.run.faults[0]/100,game.task,game.progress,game.station,game.raid?.remaining);return}
     for(const a of this.actors.values())a.view.update(game,dt)
     // The scope looks past our own horns and towers, even when firing astern.
     const home=this.actors.get(homeId)
     if(home)home.view.root.visible=game.mode!=='gun'
     if(this.treasure){
       const site=game.physics.flying?game.rope!.to:game.world
-      this.treasure.visible=!game.ui.study&&site.id!==homeId
+      this.treasure.visible=!game.ui.study&&site.space!=='deck'
       if(this.treasure.visible){
         this.treasure.position.set(cacheSite.x,.04,cacheSite.z).applyMatrix4(site.matrix)
         this.treasure.quaternion.setFromRotationMatrix(site.matrix)

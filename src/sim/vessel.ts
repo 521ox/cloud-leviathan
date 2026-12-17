@@ -51,6 +51,7 @@ export class Vessel implements Frame {
     this.matrix.compose(this.pos,new Quaternion().setFromEuler(new Euler(.012*Math.sin(k),-this.heading,.018*Math.cos(.79*k),'YXZ')),new Vector3(1,1,1))
   }
   sync(physics:Physics){
+    if(this.looted){physics.remove(this.id);return}
     this.revision++
     physics.blocks(this.id,this.loadout.map((p,i)=>p?{...slots[i],width:building.width,depth:building.depth,height:catalogue[p].h}:null))
   }

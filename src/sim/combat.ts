@@ -84,15 +84,16 @@ export function gunnery(g:Voyage){
 export function opponents(g:Voyage,dt:number){
   const a=g.run.home
   for(const b of g.run.foes){
+    if(b.looted)continue
     if(b.stun>0){b.stun=Math.max(0,b.stun-dt);b.speed=0;continue}
     const dist=b.pos.distanceTo(a.pos)
     if(dist<194)b.awake=true
     if(dist>455||g.run.diving)b.awake=false
-    const hunt=b.awake&&!b.looted
+    const hunt=b.awake
     const turn=hunt?towards(b.pos,a.pos):Math.PI+Math.sin(g.run.clock/17)*1.4
     b.heading+=clamp(dt*1.3,1)*angleDelta(turn-b.heading)
-    b.speed=b.hull<=0||b.looted?0:hunt?(dist>103?7:0)*(b.joint>0?.29:1):.85
-    if(hunt&&b.cannon>=0&&b.hull>0&&dist<b.mainGun.enemy.range&&g.run.clock-b.firedAt>b.mainGun.enemy.reload&&g.physics.bound!==b.id){
+    b.speed=b.hull<=0?0:hunt?(dist>103?7:0)*(b.joint>0?.29:1):.85
+    if(hunt&&b.cannon>=0&&b.hull>0&&dist<b.mainGun.enemy.range&&g.run.clock-b.firedAt>b.mainGun.enemy.reload&&g.raid?.foe!==b){
       const aim=at(a,Math.sin(g.run.clock)*7,-2,Math.cos(g.run.clock)*11);shoot(g,b,a,aim)
     }
   }
