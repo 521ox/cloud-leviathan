@@ -257,8 +257,10 @@ def engines(w, hall, s, side):
                            (1.37, .82), (1.48, .82), (1.57, .47), (1.73, .47)]),
                          (c, [(5.18, .43), (5.35, .43), (5.44, .83), (5.59, .87),
                            (5.68, .74), (6.71, .74), (6.79, .87), (6.95, .87), (7.14, .51), (7.23, .26)])]:
-        casing = lathe(w, 'Steam cylinder', center, Y, body, 'copper', hall, 28, **METAL)
-        w.cut(casing, *slug((x, (body[0][0]+body[-1][0])/2, z), Y, .254, 2.6, 20))
+        # The top lip is only 6 mm thick. A mismatched Boolean bore left
+        # overlapping cap triangles across the opening after beveling.
+        profile = body + [(body[-1][0], .254), (body[0][0], .254)]
+        w.mesh('Steam cylinder', *turn(center, Y, profile, 28, loop=True), 'copper', hall, **METAL)
     for y, r in [(.24, .84), (1.45, .72), (5.44, .76), (6.94, .76)]:
         bolts(w, hall, (x, y, z), r, 12, .067, Y, 'steel')
     batch(w, 'Cylinder hoops', [slug((x, y, z), Y, r, .082, 24) for y, r in

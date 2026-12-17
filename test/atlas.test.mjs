@@ -1,0 +1,190 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { test } from 'node:test'
+import { runInNewContext } from 'node:vm'
+import { Document, NodeIO, TextureInfo } from '@gltf-transform/core'
+import { ALL_EXTENSIONS } from '@gltf-transform/extensions'
+import { MeshoptDecoder } from 'meshoptimizer'
+import { Matrix4, Triangle, Vector3 } from 'three'
+import sharp from 'sharp'
+import { compressDomain } from '../art/pipeline/export.mjs'
+
+await MeshoptDecoder.ready
+const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({ 'meshopt.decoder': MeshoptDecoder })
+const read = async (domain, lod) => (await io.read(`public/models/${domain}-lod${lod}.glb`)).getRoot()
+
+test('tiled UV0 and the unique ORM mask survive compression on every LOD', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'dual-uv-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const doc = new Document(), buffer = doc.createBuffer()
+  const attr = (type, values) => doc.createAccessor().setType(type).setArray(values).setBuffer(buffer)
+  const prim = doc.createPrimitive().setMaterial(doc.createMaterial('test'))
+    .setIndices(attr('SCALAR', new Uint16Array([0, 1, 2, 2, 1, 3])))
+    .setAttribute('POSITION', attr('VEC3', new Float32Array([0,0,0, 1,0,0, 0,1,0, 1,1,0])))
+    .setAttribute('NORMAL', attr('VEC3', new Float32Array([0,0,1, 0,0,1, 0,0,1, 0,0,1])))
+    .setAttribute('TEXCOORD_0', attr('VEC2', new Float32Array([-1,0, 2,0, -1,3, 2,3])))
+    .setAttribute('TEXCOORD_1', attr('VEC2', new Float32Array([0,0, 1,0, 0,1, 1,1])))
+  doc.createScene().addChild(doc.createNode().setMesh(doc.createMesh().addPrimitive(prim)))
+  await io.write(join(dir, 'fortress.glb'), doc)
+  for (const slot of ['albedo','normal','ao','metallic','roughness']) {
+    await sharp({ create: { width: 8, height: 8, channels: 3, background: '#8080ff' } }).png().toFile(join(dir, `test_${slot}.png`))
+  }
+  for await (const { bytes } of compressDomain(dir, 'fortress')) {
+    const p = (await io.readBinary(bytes)).getRoot().listMeshes()[0].listPrimitives()[0]
+    const mat = p.getMaterial(), tile = p.getAttribute('TEXCOORD_0'), mask = p.getAttribute('TEXCOORD_1')
+    assert.deepEqual(tile.getMin([]), [-1, 0])
+    assert.deepEqual(tile.getMax([]), [2, 3])
+    for (let i = 0; i < tile.getCount(); i++) {
+      const [u, v] = mask.getElement(i, [])
+      assert.deepEqual(tile.getElement(i, []), [3 * u - 1, 3 * v])
+    }
+    for (const info of [mat.getNormalTextureInfo(), mat.getBaseColorTextureInfo()]) {
+      assert.deepEqual([info.getTexCoord(), info.getWrapS(), info.getWrapT()], [0, TextureInfo.WrapMode.REPEAT, TextureInfo.WrapMode.REPEAT])
+    }
+    for (const info of [mat.getOcclusionTextureInfo(), mat.getMetallicRoughnessTextureInfo()]) {
+      assert.deepEqual([info.getTexCoord(), info.getWrapS(), info.getWrapT()], [1, TextureInfo.WrapMode.CLAMP_TO_EDGE, TextureInfo.WrapMode.CLAMP_TO_EDGE])
+    }
+  }
+})
+
+function* faces(root) {
+  for (const node of root.listNodes()) {
+    const matrix = new Matrix4().fromArray(node.getWorldMatrix())
+    for (const prim of node.getMesh()?.listPrimitives() ?? []) {
+      const material = prim.getMaterial(), indices = prim.getIndices().getArray()
+      const pos = prim.getAttribute('POSITION'), atlas = prim.getAttribute(`TEXCOORD_${material.getOcclusionTextureInfo().getTexCoord()}`)
+      for (let i = 0; i < indices.length; i += 3) {
+        const corners = [indices[i], indices[i + 1], indices[i + 2]]
+        const tri = new Triangle(...corners.map(j => new Vector3().fromArray(pos.getElement(j, [])).applyMatrix4(matrix)))
+        const area = tri.getArea()
+        if (area > 1e-10) yield { node, material, tri, area, uv: corners.map(j => atlas.getElement(j, [])) }
+      }
+    }
+  }
+}
+
+// Some dedicated maps (the lit chest lining) have intentionally large faces.
+// Match all three corners in cyclic order, allowing UV and position quantization.
+function sameFace(source, uv, points) {
+  return source.uv.some((_, offset) => uv.every(([u, v], i) => {
+    const j = (i + offset) % 3, [s, t] = source.uv[j]
+    return Math.abs(u - s) < .0002 && Math.abs(v - t) < .0002 && points[i].distanceTo(source.points[j]) < .01
+  }))
+}
+
+const domains = ['fortress', 'leviathan', 'core', 'islands']
+for (const domain of domains) {
+  test(`${domain} LODs preserve unique atlas spans and area`, async t => {
+    const originals = new Map(), results = []
+    let baseArea
+    for (const lod of [0, 1, 2]) {
+      const failures = new Map()
+      let total = 0
+      for (const { node, material, tri: { a, b, c }, uv } of faces(await read(domain, lod))) {
+        const [[x, y], [u, v], [s, r]] = uv
+        total += Math.abs((u - x) * (r - y) - (v - y) * (s - x)) / 2
+        if (Math.max(a.distanceToSquared(b), b.distanceToSquared(c), c.distanceToSquared(a)) >= 4) continue
+        if (![0, 1].some(k => Math.max(...uv.map(p => p[k])) - Math.min(...uv.map(p => p[k])) > .25)) continue
+        const key = `${node.getName()}/${material.getName()}`
+        if (!lod) {
+          if (!originals.has(key)) originals.set(key, [])
+          originals.get(key).push({ uv, points: [a, b, c] })
+        } else if (!originals.get(key)?.some(face => sameFace(face, uv, [a, b, c]))) {
+          failures.set(key, (failures.get(key) ?? 0) + 1)
+        }
+      }
+      if (!lod) baseArea = total
+      else {
+        const ratio = total / baseArea
+        t.diagnostic(`${domain} LOD${lod}: ${[...failures.values()].reduce((a, b) => a + b, 0)} new spans, UV area ${ratio.toFixed(4)}× LOD0`)
+        results.push({ failures, ratio })
+      }
+    }
+    for (const { failures, ratio } of results) {
+      assert.deepEqual(Object.fromEntries(failures), {})
+      // Allow small chart and quantization changes, not repeated coverage
+      // of the same atlas by hundreds of unrelated bridging triangles.
+      assert.ok(ratio > 0 && ratio <= 1.05)
+    }
+  })
+}
+
+// Use the shipped browser transcoder's classic-script entry point. RGBA32
+// keeps the sign of tangent Z; reconstructing blue from RG would hide flips.
+async function normalDecoder() {
+  const script = readFileSync('public/basis/basis_transcoder.js', 'utf8')
+  const basis = runInNewContext(`${script}\nBASIS`, { TextDecoder, Uint8Array, console })
+  const module = await basis({ wasmBinary: readFileSync('public/basis/basis_transcoder.wasm') })
+  module.initializeBasis()
+  return texture => {
+    const file = new module.KTX2File(texture.getImage())
+    try {
+      const rgba32 = 13, width = file.getWidth(), height = file.getHeight()
+      const pixels = new Uint8Array(width * height * 4)
+      assert.ok(file.startTranscoding() && file.transcodeImage(pixels, 0, 0, 0, rgba32, 0, -1, -1))
+      return { width, height, pixels }
+    } finally {
+      file.close(); file.delete()
+    }
+  }
+}
+
+function reversed(uv, { width, height, pixels }, inset) {
+  // Test actual texel centres. Subpixel bevels can be tens of texels long
+  // but cover no centres, so rounding UV samples reads a neighbouring face.
+  const [a, b, c] = uv.map(([u, v]) => new Vector3(u * width, v * height, 0))
+  const point = new Vector3(), weights = new Vector3()
+  let count = 0, flipped = 0
+  for (let y = Math.floor(Math.min(a.y, b.y, c.y)); y < Math.max(a.y, b.y, c.y); y++) {
+    for (let x = Math.floor(Math.min(a.x, b.x, c.x)); x < Math.max(a.x, b.x, c.x); x++) {
+      if (!Triangle.getBarycoord(point.set(x + .5, y + .5, 0), a, b, c, weights)) continue
+      if (Math.min(weights.x, weights.y, weights.z) < inset) continue
+      if (pixels[4 * (y * width + x) + 2] < 128) flipped++
+      count++
+    }
+  }
+  return { count, flipped }
+}
+
+const decoder = normalDecoder()
+for (const domain of domains) test(`${domain} main surfaces have no reversed normal patches`, async t => {
+  const decode = await decoder, maps = new Map(), blades = new Map(), patches = new Map()
+  let total = 0, inverted = 0
+  for (const { node, material, tri, area, uv } of faces(await read(domain, 0))) {
+    if (area <= .015) continue
+    if (material.getName() === 'captain') continue // character clothing is outside the environment bake
+    const pivot = node.getParentNode()?.getName(), center = tri.getMidpoint(new Vector3()), nz = tri.getNormal(new Vector3()).z
+    const blade = pivot === 'rotor' && Math.abs(nz) > .72 && Math.hypot(center.x, center.y - 3.56) > .53
+    if (!maps.has(material)) maps.set(material, decode(material.getNormalTexture()))
+    // Cover the full blade including the rim. Elsewhere sample interiors
+    // to distinguish large faults from filtering at bevel transitions.
+    const { count, flipped } = reversed(uv, maps.get(material), blade ? 0 : 1 / 16)
+    if (blade) assert.ok(count, 'blade has no interior normal texels')
+    if (!count) continue
+    total += count; inverted += flipped
+    const fraction = flipped / count
+    if (blade) {
+      const side = Math.sign(nz)
+      const group = blades.get(side) ?? { area: 0, bad: 0, count: 0 }
+      group.area += area; group.bad += area * fraction; group.count++
+      blades.set(side, group)
+    }
+    // Require at least a 4×4 block's worth of bad texels for a local patch;
+    // tiny fillets are also counted in the domain-wide coverage below.
+    if (flipped >= 16 && fraction > .25) {
+      if (!patches.has(pivot)) t.diagnostic(`${pivot} patch near ${center.toArray().map(v => v.toFixed(2))}`)
+      patches.set(pivot, (patches.get(pivot) ?? 0) + 1)
+    }
+  }
+  t.diagnostic(`${domain}: ${inverted}/${total} reversed interior texels`)
+  if (domain === 'fortress') for (const side of [-1, 1]) {
+    const { area, bad, count } = blades.get(side)
+    t.diagnostic(`rotor ${side}Z: ${count} faces, ${(100 * bad / area).toFixed(3)}% reversed area`)
+    assert.equal(bad, 0)
+  }
+  assert.ok(inverted / total < .005)
+  assert.deepEqual(Object.fromEntries(patches), {})
+})

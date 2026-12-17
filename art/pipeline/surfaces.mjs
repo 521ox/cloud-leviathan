@@ -42,7 +42,7 @@ async function packORM(path, limit) {
   return sharp(rgb, { raw: { width, height, channels: 3 } })
 }
 
-async function encode(dir, image, slot, wall) {
+async function encode(dir, image, slot, wall, repeat) {
   await image.png().toFile(join(dir, 'input.png'))
   // UASTC uses KTX2 Zstandard by default. Keep RGB normal and ORM channels
   // independent, with no green inversion or color-space conversion.
@@ -53,7 +53,7 @@ async function encode(dir, image, slot, wall) {
     : ['-uastc', '-linear', '-uastc_rdo_l', lambda, '-ktx2_zstandard_level', '12']
   if (slot === 'normal') flags.push('-renorm', '-mip_renorm')
   execFileSync(basis, ['-file', 'input.png', '-output_file', 'map.ktx2', '-ktx2',
-    '-mipmap', '-mip_clamp', '-mip_filter', 'tent', ...flags], { cwd: dir })
+    '-mipmap', ...(repeat ? [] : ['-mip_clamp']), '-mip_filter', 'tent', ...flags], { cwd: dir })
   return readFile(join(dir, 'map.ktx2'))
 }
 
@@ -64,10 +64,21 @@ const glow = new Map([
 
 export async function bindBakes(doc, rawDir, lod, starfall, ship) {
   doc.createExtension(KHRTextureBasisu).setRequired(true)
+  const dual = new Map()
+  for (const mesh of doc.getRoot().listMeshes()) {
+    for (const prim of mesh.listPrimitives()) {
+      const material = prim.getMaterial(), hasMask = !!prim.getAttribute('TEXCOORD_1')
+      if (dual.has(material) && dual.get(material) !== hasMask) {
+        throw new Error(`${material.getName()} mixes single and dual UV layouts`)
+      }
+      dual.set(material, hasMask)
+    }
+  }
   const dir = await mkdtemp(join(tmpdir(), 'leviathan-basis-'))
   try {
     for (const material of doc.getRoot().listMaterials()) {
       const name = material.getName()
+      const tiled = dual.get(material)
       const path = slot => join(rawDir, `${name}_${slot}.png`)
       async function texture(slot) {
         let limit = starfall ? (name === 'leaf' ? 512 : 2048) >> lod
@@ -80,7 +91,7 @@ export async function bindBakes(doc, rawDir, lod, starfall, ship) {
           else if (slot !== 'albedo') limit = 192
         }
         const image = slot === 'orm' ? await packORM(path, limit) : await readMap(path(slot), limit, slot)
-        const bytes = await encode(dir, image, slot, name === 'bulkhead')
+        const bytes = await encode(dir, image, slot, name === 'bulkhead', tiled && slot !== 'orm')
         return doc.createTexture(`${name}_${slot}`).setImage(bytes).setMimeType('image/ktx2')
       }
       const orm = await texture('orm')
@@ -92,7 +103,9 @@ export async function bindBakes(doc, rawDir, lod, starfall, ship) {
       if (glow.has(name)) material.setEmissiveFactor(glow.get(name))
       if (name === 'pericardium') material.setAlphaMode('BLEND').setBaseColorFactor([1, .32, .36, .32]).setDoubleSided(true)
       for (const info of listTextureInfoByMaterial(material)) {
-        info.setWrapS(TextureInfo.WrapMode.CLAMP_TO_EDGE).setWrapT(TextureInfo.WrapMode.CLAMP_TO_EDGE)
+        const mask = info === material.getOcclusionTextureInfo() || info === material.getMetallicRoughnessTextureInfo()
+        const wrap = tiled && !mask ? TextureInfo.WrapMode.REPEAT : TextureInfo.WrapMode.CLAMP_TO_EDGE
+        info.setTexCoord(tiled && mask ? 1 : 0).setWrapS(wrap).setWrapT(wrap)
       }
     }
   } finally {

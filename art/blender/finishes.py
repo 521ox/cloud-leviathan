@@ -57,6 +57,7 @@ class Finish:
         self.surface = self.node('BsdfPrincipled', 850, 100)
         self.emit = self.node('Emission', 850, 330)
         coord = self.node('TexCoord', -1680, 450).outputs['Object']
+        self.object_coord = coord
         pointiness = self.node('NewGeometry', -1280, -350).outputs['Pointiness']
         edge = self.remap(pointiness, .499, .545, -650, -380)
         cavity = self.remap(pointiness, .445, .502, -650, -570)
@@ -191,6 +192,20 @@ class Finish:
         for socket, value in zip(n.inputs[1:], [a,b]):
             self.put(socket, linear(value) if isinstance(value,int) else value)
         return n.outputs[0]
+
+    def projection_space(self, separate):
+        # Keep procedural bump aligned with albedo while the normal pass
+        # temporarily moves the sculpt away from neighbouring solids.
+        if separate:
+            self.rest = self.node('Attribute', -1680, 250)
+            self.rest.attribute_name = 'BakePosition'
+            source, target = self.object_coord, self.rest.outputs['Vector']
+        else:
+            source, target = self.rest.outputs['Vector'], self.object_coord
+        for link in list(source.links):
+            self.put(link.to_socket, target)
+        if not separate:
+            self.tree.nodes.remove(self.rest)
 
     def channel(self, channel):
         if channel in ('albedo','metallic'):
