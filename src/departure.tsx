@@ -15,9 +15,9 @@ export function SoundButton(){
 export function Departure(){
   const {progress,status,failure}=useHud()
   return <div className="departure" role="status">
-    <img src="./crest.svg" alt=""/><strong>云海巨兽</strong>
+    <img src="./crest.svg" alt=""/><strong>云海巨兽</strong><small>LEVIATHAN</small>
     {failure?<><span>{status}</span><button className="primary" onClick={()=>{location.hash='webgl2';location.reload()}}>以 WebGL 2 重新启动</button></>:
-      <><label htmlFor="progress">{status}<span>{progress}%</span></label><progress id="progress" value={progress} max={100}/></>}
+      <><div className="meter-meta">{status}<span>{progress}%</span></div><div className="bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress}><i style={{width:`${progress}%`}}/></div></>}
   </div>
 }
 

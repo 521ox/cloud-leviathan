@@ -9,15 +9,18 @@
   </head>
   <body style="margin:0;background:#0b1a23;color:#f2e7cd">
     <style>
-      .departure{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:22px;background:radial-gradient(ellipse at 50% 60%,#22414a,#0b1e29 55%,#07111a);color:#efcd8e;font:600 14px system-ui;letter-spacing:.12em}
-      .departure strong{font:700 clamp(34px,6vw,72px) Dawn,serif;letter-spacing:.2em;padding-left:.2em;color:#fff4da}
-      .departure img{width:clamp(64px,12vh,118px)}
-      .departure label{display:flex;justify-content:space-between;width:min(78vw,380px);font-variant-numeric:tabular-nums}
-      .departure progress{width:min(78vw,380px);height:10px;accent-color:#efcd8e;margin-top:-12px}
-      @media(prefers-reduced-motion:no-preference){.departure img{animation:beacon 1.4s ease-in-out infinite alternate}}
-      @keyframes beacon{from{opacity:.55}to{opacity:1}}
+      .departure{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:18px;background:radial-gradient(ellipse 68% 58% at 50% 48%,#163240,#081924 58%,#040e16);color:#ecd19c;font:500 13px system-ui,'PingFang SC','Microsoft YaHei',sans-serif;letter-spacing:.14em}
+      .departure img{width:clamp(68px,11vh,104px);filter:drop-shadow(0 0 18px #ecd19c26)}
+      .departure strong{font:700 clamp(32px,5.2vw,64px) Dawn,'Songti SC','SimSun',serif;letter-spacing:.28em;padding-left:.28em;color:#f9f2e1;text-shadow:0 6px 26px #020c14cc}
+      .departure small{font:500 11px Georgia,serif;letter-spacing:.62em;padding-left:.62em;color:#ecd19cc2;margin-top:-10px}
+      .departure .meter-meta{display:flex;justify-content:space-between;width:min(76vw,340px);margin-top:16px;color:#cfc8b6;font-size:12px;letter-spacing:.1em;font-variant-numeric:tabular-nums}
+      .departure .meter-meta span{color:#ecd19c}
+      .departure .bar{position:relative;width:min(76vw,340px);height:2px;margin-top:-8px;background:#ecd19c24;overflow:visible}
+      .departure .bar i{display:block;height:100%;background:linear-gradient(90deg,#ecd19c66,#fff4d8);box-shadow:0 0 10px #f5d89e99;transition:width 180ms ease-out}
+      @media(prefers-reduced-motion:no-preference){.departure img{animation:beacon 2.2s ease-in-out infinite alternate}}
+      @keyframes beacon{from{opacity:.68}to{opacity:1}}
     </style>
-    <div id="root"><div class="departure" role="status"><img src="./crest.svg" alt=""><strong>云海巨兽</strong><label for="progress">载入航海引擎 <span>0%</span></label><progress id="progress" max="100" value="0"></progress></div></div>
+    <div id="root"><div class="departure" role="status"><img src="./crest.svg" alt=""><strong>云海巨兽</strong><small>LEVIATHAN</small><div class="meter-meta">载入航海引擎<span>0%</span></div><div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i style="width:0%"></i></div></div></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

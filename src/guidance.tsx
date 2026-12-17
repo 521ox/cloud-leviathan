@@ -51,15 +51,22 @@ export function Guidance({s}:{s:Info}){
     if(hot==='gun')return <>{key('F','点按')} 操控主炮</>
     if(hot==='build')return <>{key('B','点按要塞建造')} {s.armed?'建造模块':'建造重炮'}</>
     if(hot==='deck')return <>{key('Tab','点按')} 切甲板 · {s.fault||'找中央舱门'}</>
-    if(hot==='act')return <>{key('E','点按')} {s.action}</>
+    if(hot==='act'){
+      // Avoid repeating the exact action already shown on both the world beacon and glowing bottom bar
+      if(s.docked)return null
+      return <>{key('E','点按')} {s.action}</>
+    }
     if(s.weak&&s.engaged)return `靠近至 ${s.boardRange} 米内接舷`
-    if(!sail)return s.firstService||s.fault?'走近中央舱门':s.action==='进入动力舱'?<>{key('Tab','点按')} 返回掌舵</>:<>{key('E','点按')} {s.action}</>
+    if(!sail)return s.firstService||s.fault?'前往中央舱门':null
     if(s.quest===3&&!s.inRange)return '驶入主炮射程'
     return <>{key('空格','下拉摇杆')} 停船</>
   }
-  return <div className="hint">
-    {!gun&&<>{sail?<>{key('W/S','摇杆上下')} 调档 <i/>{key('A/D','左右')} 转向</>:<>{key('WASD','摇杆')} 移动</>}<i/></>}
-    <strong key={hot??s.mode}>{focus()}</strong>
+  const activeFocus=focus()
+  const ftue=!!(s.firstBuild||s.firstService||s.quest===0)
+  const priority=!!(s.raid||s.mode==='hold'||gun||hot==='zip'||hot==='build'||hot==='gun'||(hot==='act'&&!s.docked)||ftue)
+  return <div className="hint" data-quiet={!priority}>
+    {!gun&&<>{sail?<>{key('W/S','摇杆上下')} 调档 <i/>{key('A/D','左右')} 转向</>:<>{key('WASD','摇杆')} 移动</>}</>}
+    {activeFocus&&<>{!gun&&<i/>}<strong key={hot??s.mode}>{activeFocus}</strong></>}
     {!gun&&<><i/><span className="desktop">{s.locked?<><kbd>Esc</kbd> 释放鼠标</>:'单击自由环视'}</span><span className="gesture">拖动环视</span></>}
   </div>
 }

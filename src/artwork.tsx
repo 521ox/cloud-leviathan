@@ -1,18 +1,7 @@
 import type { ReactNode } from 'react'
 
 export function Crest(){
-  return <svg className="crest" viewBox="0 0 100 104" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round">
-    <defs><linearGradient id="brass" x1="0" x2=".32" y2="1"><stop stopColor="#fff0b2"/><stop offset=".48" stopColor="#f5c77b"/><stop offset="1" stopColor="#ae6937"/></linearGradient></defs>
-    <path d="M50 9 84 28V69L50 95 16 69V28Z" fill="#0b2329dd" stroke="url(#brass)" strokeWidth="2.3"/>
-    <path d="M50 14 80 31V67L50 89 20 67V31Z" strokeOpacity=".62"/>
-    <circle cx="50" cy="48" r="25" strokeDasharray="1 4"/><circle cx="50" cy="48" r="21" opacity=".6"/>
-    {[-1,1].map(s=><g key={s} transform={`translate(50 0) scale(${s} 1)`}>
-      <path fill="url(#brass)" stroke="#493721" strokeWidth=".7" d="M1 80 4 63 22 54 40 48 30 58 16 62 32 60 19 69 11 68ZM4 59C12 52 19 50 33 47L48 30 31 36 23 45 33 26 15 37 10 49 13 31 6 39Z"/>
-      <path d="M9 57 19 48 29 46M3 22 15 28M4 82 18 73"/>
-      <path d="M7 51 17 45 11 55Z" fill="#87eddb" stroke="none"/>
-    </g>)}
-    <path d="M50 1L55 15 50 27 45 15ZM50 33 55 50 50 67 45 50ZM50 88 54 94 50 102 46 94Z" fill="url(#brass)" stroke="none"/>
-  </svg>
+  return <img className="crest" src="./crest.svg" alt=""/>
 }
 
 const marks:Record<string,ReactNode>={
@@ -44,5 +33,5 @@ const marks:Record<string,ReactNode>={
   wind:<path d="M5 14H23C32 14 29 2 22 7M3 20H32C38 20 38 10 33 11M6 26H22C30 26 27 37 21 33"/>,
 }
 export function Icon({name}:{name:string}){
-  return <svg className="icon" aria-hidden="true" viewBox="0 0 40 40" stroke="currentColor" strokeWidth="2.1" fill="none" strokeLinecap="round" strokeLinejoin="round">{marks[name]}</svg>
+  return <svg className="icon" aria-hidden="true" viewBox="0 0 40 40" stroke="currentColor" strokeWidth="1.65" fill="none" strokeLinecap="round" strokeLinejoin="round">{marks[name]}</svg>
 }
