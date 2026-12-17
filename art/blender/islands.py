@@ -183,7 +183,15 @@ class _Stonework:
             chip = self.rng.uniform(-.54, .23)*s if broken else 0
             for row, y, width in zip(rows, (.91*s, h*.47, h+chip), (.84, .79, .69)):
                 row.append((x+s*width*flute*cos(a), y, z+s*width*flute*sin(a)))
-        self.put('Reeded drums', _loft(rows), 'stone', .034, density=1.2)
+        points, faces = _loft(rows)
+        if broken:
+            # Give the irregular fracture a shared triangulation. Otherwise
+            # the two bevel stacks tessellate a twisted 36-gon independently.
+            rim = faces.pop(1)
+            center = len(points)
+            points.append((x, sum(p[1] for p in rows[-1])/len(rim), z))
+            faces.extend((center, rim[i-1], k) for i, k in enumerate(rim))
+        self.put('Reeded drums', (points, faces), 'stone', .034, density=1.2)
         if broken:
             return
         for mat, profile in (('bronze', [(-.84, .74), (-.7, .82), (-.58, .77)]),

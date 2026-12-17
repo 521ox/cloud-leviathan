@@ -165,7 +165,11 @@ def unwrap(name):
     atlas_material(obj,name)
     obj.modifiers.new('Projection topology','TRIANGULATE')
     bpy.ops.object.modifier_apply(modifier='Projection topology')
-    obj.data.uv_layers.new(name='UVMap')
+    # An authored repeating layer stays UV0. Project and bake the unique
+    # atlas on the newly appended layer, including after entering edit mode.
+    atlas=obj.data.uv_layers.new(name='UVMap')
+    obj.data.uv_layers.active=atlas
+    atlas.active_render=True
     bpy.ops.object.mode_set(mode='EDIT');bpy.ops.mesh.select_all(action='SELECT')
     bpy.ops.uv.smart_project(angle_limit=math.radians(64),island_margin=.0024,
                              margin_method='ADD',area_weight=.1,scale_to_bounds=True)
@@ -211,6 +215,44 @@ def leaf_master():
     return base
 
 
+def isolated_atlas(name):
+    return domain in ('core','leviathan','islands') or (domain=='fortress' and name in ('fortress','deckwork'))
+
+
+def tag_solids(mesh,first):
+    # Foundry batches disconnected solids of the same finish. Label them
+    # before bevel/subdivision so both evaluated meshes inherit the same IDs.
+    parent=list(range(len(mesh.vertices)))
+    def root(i):
+        while parent[i]!=i:
+            parent[i]=parent[parent[i]]
+            i=parent[i]
+        return i
+    for edge in mesh.edges:
+        a,b=edge.vertices
+        parent[root(a)]=root(b)
+    labels={}
+    ids=np.fromiter((labels.setdefault(root(i),first+len(labels)) for i in range(len(parent))),dtype=np.float32)
+    attr=mesh.attributes.new(name='Solid',type='FLOAT',domain='POINT')
+    attr.data.foreach_set('value',ids)
+    return first+len(labels)
+
+
+def separate_projection(mesh):
+    # Keep intersecting planks, inlays and trim out of one another's rays.
+    # A 3D grid bounds the precision loss even for thousands of parts.
+    ids=np.empty(len(mesh.vertices),dtype=np.float32)
+    mesh.attributes['Solid'].data.foreach_get('value',ids)
+    ids=np.rint(ids).astype(np.int32)
+    stride={'islands':128,'leviathan':80}.get(domain,48)
+    offsets=np.column_stack((ids%16,ids//16%16,ids//256))*stride
+    coords=np.empty(len(mesh.vertices)*3,dtype=np.float32)
+    mesh.vertices.foreach_get('co',coords)
+    mesh.vertices.foreach_set('co',(coords.reshape(-1,3)+offsets).astype(np.float32).ravel())
+    mesh.update()
+    return coords
+
+
 def bake(name,receiver):
     extent={'leaf':512,'filament':512,'crystal':512,'Tidefire':512,'pericardium':512,
             'hide_ventricle':1024,'ichor':1024,'captain':1536,'gardens':1536}
@@ -222,6 +264,7 @@ def bake(name,receiver):
     # stack after saving the editable study and project one surface per atlas.
     select(hi[name])
     bpy.ops.object.convert(target='MESH')
+    isolate=isolated_atlas(name)
     hi[name]=[join(list(bpy.context.selected_objects),'Source.'+name)]
     targets=hi[name]
     for family,objects in hi.items():
@@ -238,9 +281,25 @@ def bake(name,receiver):
         node.image=img;trees.nodes.active=node
         scene.cycles.samples=args.samples if kind=='AO' else 1
         say('bake',name,channel,'from',len(targets),'high meshes')
+        extrusion=cage
+        separate=isolate and kind=='NORMAL'
+        if separate:
+            original=[(o.data,separate_projection(o.data)) for o in (*targets,receiver)]
+            for mesh,coords in original[:-1]:
+                attr=mesh.attributes.new(name='BakePosition',type='FLOAT_VECTOR',domain='POINT')
+                attr.data.foreach_set('vector',coords)
+            for finish in finishes.values():finish.projection_space(True)
+            # Cast from inside narrow hard-surface recesses; island relief and
+            # folded foliage need more clearance to reach their high meshes.
+            extrusion={'fortress':.004,'deckwork':.004,'core':.004,'machinery':.004,
+                       'bulkhead':.004,'islands':.055,'gardens':.09}.get(name,cage)
         result=bpy.ops.object.bake(type=kind,target='IMAGE_TEXTURES',use_selected_to_active=True,
-            cage_extrusion=cage,max_ray_distance=cage*2.85,margin=max(2,width//310),
+            cage_extrusion=extrusion,max_ray_distance=cage*2.85,margin=max(2,width//310),
             use_clear=True,margin_type='EXTEND',normal_space='TANGENT',normal_g='POS_Y')
+        if separate:
+            for finish in finishes.values():finish.projection_space(False)
+            for mesh,coords in original:
+                mesh.vertices.foreach_set('co',coords);mesh.update()
         if 'FINISHED' not in result:raise RuntimeError(f'{name} {channel}: {result}')
         img.filepath_raw=str(out/(name+'_'+channel+'.png'));img.file_format='PNG';img.save()
         pixels=np.empty(width*width*4,dtype=np.float32);img.pixels.foreach_get(pixels)
@@ -254,8 +313,10 @@ def bake(name,receiver):
 
 
 def prepare_workshop(w):
+    solid=0
     for part in w.parts:
         obj=part.source
+        if isolated_atlas(part.atlas):solid=tag_solids(obj.data,solid)
         obj.data.materials.append(material(part.finish))
         if part.finish=='bark':
             attr=obj.data.attributes.new(name='Growth',type='FLOAT_VECTOR',domain='POINT')
@@ -285,6 +346,9 @@ def prepare_workshop(w):
             relief(obj,part.relief,max(.008,part.relief*1.72))
         else:
             bevel(obj,max(.0003,part.bevel),3)
+            if part.atlas=='islands':
+                # Simple subdivision fans across concave arch cutouts.
+                obj.modifiers.new('Support concave faces','TRIANGULATE').min_vertices=5
             subdivision(obj,2 if len(obj.data.polygons)<220 else 1,True)
             if part.finish in ('stone','slate','paving'):
                 relief(obj,min(.031,part.bevel*.55),.16)

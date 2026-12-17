@@ -20,6 +20,12 @@ npm run preview
 - `fortress-rig.blend` contains the captain's bound delivery meshes and five NLA actions. The in-place Walk and Run clips use nominal speeds of 2.8 and 5.7 m/s; the mixer advances them by the actual distance travelled in deck space. The hold's `bulkhead` surface has its own 4096-pixel atlas, separate from the machinery.
 - `art/pipeline/` processes existing meshes and maps. Albedo is sRGB, tangent normals are +Y, and linear occlusion, roughness and metallic are packed into R, G and B. The Starfall foliage reuses a projected leaf master with per-vertex tint. The raw GLBs are intermediates; the runtime consumes `public/models/<domain>-lod{0,1,2}.glb` with Meshopt and KTX2.
 
+## Atlas checks and UV layout
+
+`node --test test/atlas.test.mjs` runs offline on the shipped fortress, core, islands and leviathan GLBs. It decodes LOD0 normal maps and samples texel centres inside the main surfaces, including both faces of the turbine blades. For each reduced LOD it checks the sum of absolute UV triangle areas and compares short triangles spanning over a quarter of a unique atlas against LOD0. This allows authored spans such as the illuminated chest lining. Starfall uses a separate border-preserving reduction and repeated leaf master.
+
+With one UV layer, all maps use the clamped atlas. For a tiled material, author a repeating UV layer on every piece of its atlas before projection. The workshop appends the unique bake as UV1. Supply tileable `<name>_albedo.png` and `<name>_normal.png` before `assets:compress` for that material; these use UV0 with repeating mip borders. The baked ORM channels use UV1 with clamped borders. Do not mix layouts within a material.
+
 ## Inspect in the game
 
 Open the local preview for the normal sailing camera. **Tab** goes to the deck, **B** opens construction, **E** operates nearby equipment or the hatch, **F** sights the guns and **Q** takes the captain to Starfall from a new voyage.

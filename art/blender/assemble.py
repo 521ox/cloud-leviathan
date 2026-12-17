@@ -33,9 +33,11 @@ def split_receiver(w,obj,nodes):
     vertices=np.empty(len(mesh.vertices)*3,dtype=np.float32)
     mesh.vertices.foreach_get('co',vertices)
     vertices=vertices.reshape(-1,3)
-    uv=np.empty(len(mesh.loops)*2,dtype=np.float32)
-    mesh.uv_layers.active.data.foreach_get('uv',uv)
-    uv=uv.reshape(-1,2)
+    charts=[]
+    for layer in mesh.uv_layers:
+        uv=np.empty(len(mesh.loops)*2,dtype=np.float32)
+        layer.data.foreach_get('uv',uv)
+        charts.append((layer.name,uv.reshape(-1,2)))
     sections=defaultdict(list)
     for face in mesh.polygons:
         sections[w.parts[ids[face.vertices[0]]].parent].append(face.index)
@@ -53,7 +55,8 @@ def split_receiver(w,obj,nodes):
         target.from_pydata(points.tolist(),[],triangles)
         target.polygons.foreach_set('use_smooth',np.array(smooth,dtype=bool))
         target.materials.append(mat)
-        target.uv_layers.new(name='UVMap').data.foreach_set('uv',uv[loops].ravel())
+        for name,uv in charts:
+            target.uv_layers.new(name=name).data.foreach_set('uv',uv[loops].ravel())
         colors=np.asarray([(*p.tint[:3],1) for p in w.parts],dtype=np.float32)
         color=target.color_attributes.new(name='Col',type='FLOAT_COLOR',domain='POINT')
         color.data.foreach_set('color',colors[ids[order]].ravel())

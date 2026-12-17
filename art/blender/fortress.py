@@ -20,6 +20,19 @@ def loft(rows):
     return [p for row in rows for p in row], faces
 
 
+def ribbon(rows):
+    # Fix the diagonal of each twisted skin before Bevel and Simple subdivision
+    # diverge. Use matching diagonals on the front and back of the thin solid.
+    points, faces = loft(rows)
+    triangles = faces[:2]
+    for i, (a, b, c, d) in enumerate(faces[2:]):
+        if i % 4 == 2:
+            triangles.extend(((a, b, d), (b, c, d)))
+        else:
+            triangles.extend(((a, b, c), (a, c, d)))
+    return points, triangles
+
+
 def turned(x, z, profile, n=16, axis='y'):
     rim = circle(n, pi/n)
 
@@ -119,7 +132,7 @@ def banner(parent, name, anchor, length, width):
             vs = [lo, hi]
             row = [point(t,v,-.021) for v in vs]+[point(t,v,.021) for v in reversed(vs)]
             rows.append(row[::-1] if hanging else row)
-        flag.add(loft(rows), mat, .004)
+        flag.add(ribbon(rows), mat, .004)
     for side in (-1,1):
         for k in range(2):
             rows = []
@@ -129,7 +142,7 @@ def banner(parent, name, anchor, length, width):
                 row = [point(t,q,side*.037+d) for q,d in
                        ((v-.07,-.012),(v+.07,-.012),(v+.07,.012),(v-.07,.012))]
                 rows.append(row[::-1] if hanging else row)
-            flag.add(loft(rows), 'ivory', .003)
+            flag.add(ribbon(rows), 'ivory', .003)
     flag.pour()
 
 
@@ -512,7 +525,7 @@ def turbine(d):
             a = i*tau/9+skew
             rows.append([(r*cos(a)-u*sin(a),3.56+r*sin(a)+u*cos(a),-.875+v+u*t/b)
                          for u,v in ((-b,-.031),(b,-.031),(b,.031),(-b,.031))])
-        rotor.add(loft(rows),'ivory' if i%3 else 'red')
+        rotor.add(ribbon(rows),'ivory' if i%3 else 'red')
         rotor.pipe([row[3] for row in rows],.031,'gold',6)
     rotor.pour()
 
