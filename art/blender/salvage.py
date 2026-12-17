@@ -45,6 +45,8 @@ def treasure(w):
     coffer = w.box('Lacquered coffer',(0,.344,0),(1.48,.59,.854),'navy',root,bevel=.024)
     w.cut(coffer,*slab((0,.565,0),(1.307,.74,.707)))
     d.box((0,.102,0),(1.52,.105,.89),'bronze')
+    d.strap((0,.201,.434),(1.37,.072,.021),0)
+    lid.strap((0,.68,.46),(1.36,.053,.018),0)
     for s in (-1,1):
         d.box((0,.609,s*.428),(1.52,.068,.054),'gold',bevel=.009)
         d.box((s*.728,.609,0),(.068,.068,.842),'gold',bevel=.009)
@@ -114,6 +116,7 @@ def wreck(w):
     d.add(loft([[(x*k,y,-z*k) for x,z in edge] for y,k in
                 ((.001,1),(.034,.91),(.082,.54))]),'obsidian',.006)
     d.turn(0,.19,[(.029,1.146),(.135,1.094),(.208,.931)],'iron',12)
+    d.band((0,.086,.19),1.142,.094,2,count=12)
     d.studs(0,.19,.148,1.045,9,.053)
     burst_barrel(d)
     # One cheek remains on its bearing; the opposite half has torn off the bed.

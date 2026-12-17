@@ -60,6 +60,10 @@ def split_receiver(w,obj,nodes):
         points=vertices[order]-np.asarray(pivot.offset+pivot.pos)
         target.from_pydata(points.tolist(),[],triangles)
         target.polygons.foreach_set('use_smooth',np.array(smooth,dtype=bool))
+        if w.domain=='fortress' and surface in ('brass','cast','navy','trim','lacquer','enamel'):
+            # Smooth turned flanks but keep their shoulders and flanges crisp.
+            target.shade_smooth()
+            target.set_sharp_from_angle(angle=.48)
         target.materials.append(paint)
         if surface:
             from studies import coordinates

@@ -125,12 +125,13 @@ function sheet(name, w, h) {
   return [image(color),image(relief)]
 }
 
-export async function deckLibrary(rawDir, output) {
+export async function deckLibrary(rawDir, output, { masksOnly = false } = {}) {
   const dir = await mkdtemp(join(tmpdir(),'deck-'))
   await mkdir(output,{recursive:true})
   try {
-    const masks = await packChannels(slot => join(rawDir,`joinery_${slot}.png`),1024,['ao','wear','soil'])
+    const masks = await packChannels(slot => join(rawDir,`joinery_${slot}.png`),2048,['ao','wear','soil'])
     await writeFile(new URL('joinery.ktx2',output),await encode(dir,masks,'mask',false,false))
+    if (masksOnly) return
     for (const name of ['oak','trim',...Object.keys(metal)]) {
       const [color,relief] = name==='oak' ? sheet(name,1024,2048) : sheet(name,name==='trim'?1024:512,512)
       await writeFile(new URL(`${name}.ktx2`,output),await encode(dir,color,'albedo',false,true))

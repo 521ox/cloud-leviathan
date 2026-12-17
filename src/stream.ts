@@ -112,9 +112,10 @@ export class Stream {
   private preparing=false
   private captain?:Captain
   private treasure?:Object3D
+  private props?:GLTF
   private captainKit?:Model
   private readonly touch=matchMedia('(pointer: coarse)').matches
-  get kit(){return this.actors.get(homeId)?.kit.result?.scene}
+  get kit(){return this.props?.scene??this.actors.get(homeId)?.kit.result?.scene}
   private shrine?:Model
   private hatchWarm=false
   private get shrineDetail(){return this.tier==='high'?0:1}
@@ -248,7 +249,7 @@ export class Stream {
     const primary=this.actors.get(homeId)
     if(primary&&this.deckState==='idle'&&!game.ui.study)void this.prepareDeck(primary.kit)
     if(this.deckState==='ready')for(const actor of this.actors.values())actor.view.bindDeck(this.bank.deck)
-    if(primary&&primary.kit!==previousDeck){
+    if(primary&&(primary.kit!==previousDeck||(!this.props&&this.deckState==='ready'))){
       // The emissive wreck is absent from intact ships. Don't compile its
       // material synchronously on the frame a projectile destroys a module.
       if(high&&primary.kit.prepared===undefined){
@@ -256,9 +257,18 @@ export class Stream {
         wreck.traverse(o=>{if(o instanceof Mesh)o.castShadow=o.receiveShadow=true})
         this.prepare(primary.kit,wreck)
       }
-      this.captain?.bindDeck(primary.kit.result!)
+      const kit=primary.kit.result!
+      // Treasure, cable gear and cargo are cloned outside ShipView. Keep the
+      // shelf's original materials intact so evicting a GLB cannot free shared maps.
+      if(this.deckState==='ready'){
+        const scene=new Group()
+        for(const key of ['treasure','grapple','ore','trolley'])scene.add(kit.scene.getObjectByName(key)!.clone())
+        scene.traverse(o=>{if(o instanceof Mesh)o.material=this.bank.deck.paints.get(o.material.name)??o.material})
+        this.props={...kit,scene}
+      }
+      this.captain?.bindDeck(this.props??kit)
       this.treasure?.removeFromParent()
-      this.treasure=primary.kit.result!.scene.getObjectByName('treasure')!.clone()
+      this.treasure=(this.props??kit).scene.getObjectByName('treasure')!.clone()
       this.treasure.traverse(o=>{if(o instanceof Mesh)o.castShadow=o.receiveShadow=true})
       this.outside.add(this.treasure)
     }
@@ -270,13 +280,14 @@ export class Stream {
       const model=this.bank.want('captain',level)
       if(primary&&model.result&&model!==this.captainKit){
         if(this.captain)this.captain.rebind(model.result)
-        else{this.captain=new Captain(model.result,primary.kit.result!);this.outside.add(this.captain.root)}
+        else{this.captain=new Captain(model.result,this.props??primary.kit.result!);this.outside.add(this.captain.root)}
         this.captainKit=model
       }
     }
     if(this.captainKit)this.bank.used.add(this.captainKit)
   }
   private unloadOutdoor(){
+    this.props=undefined
     this.treasure?.removeFromParent();this.treasure=undefined
     this.shrine?.result?.scene.removeFromParent();this.shrine=undefined
     this.captain?.dispose();this.captainKit=this.captain=undefined
