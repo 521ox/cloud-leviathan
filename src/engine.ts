@@ -42,7 +42,7 @@ export async function boot(canvas:HTMLCanvasElement){
   const renderer=new WebGPURenderer({canvas,alpha:false,forceWebGL:!navigator.gpu||location.hash==='#webgl2'})
   await renderer.init()
   const backend='isWebGPUBackend' in renderer.backend?'WebGPU':'WebGL 2'
-  const budget=renderBudget(backend,location.hash==='#eco',navigator.maxTouchPoints,matchMedia('(any-pointer: coarse)').matches)
+  const budget=renderBudget(backend,location.hash==='#eco',navigator,matchMedia('(pointer: coarse)').matches)
   const {tier}=budget
   const scene=new Scene(),camera=new PerspectiveCamera(42,1,.25,3300)
   const study=new URLSearchParams(location.search).get('study')==='starfall'

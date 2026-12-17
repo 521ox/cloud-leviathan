@@ -1,8 +1,10 @@
 import type { Tier } from './sim/view.ts'
 
-// Select once after backend fallback. A mouse can be primary on a touch device.
-export function renderBudget(backend:'WebGPU'|'WebGL 2',eco:boolean,touchPoints:number,coarse:boolean){
-  const mobile=touchPoints>0||coarse
+// A mouse can be primary on a tablet. Desktop-mode iPadOS reports Macintosh.
+export function renderBudget(backend:'WebGPU'|'WebGL 2',eco:boolean,device:Pick<Navigator,'userAgent'|'maxTouchPoints'>,primaryCoarse:boolean){
+  const {userAgent,maxTouchPoints}=device
+  const mobile=primaryCoarse || (maxTouchPoints>0 && /Android|iPhone|iPad|iPod/i.test(userAgent))
+    || (maxTouchPoints>1 && /Macintosh/i.test(userAgent))
   const tier:Tier=eco?'low':mobile||backend==='WebGL 2'?'medium':'high'
   const high=tier==='high'
   return {
