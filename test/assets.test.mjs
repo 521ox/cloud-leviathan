@@ -15,18 +15,20 @@ const required={
   core:['Ventricle','Governor','Cartridge','Cirrus','Drip',
     ...['Port','Starboard'].flatMap(side=>['Fly','Pinion','Ram'].map(part=>side+part)),
     ...[0,1,2,3].flatMap(i=>['Needle'+i,'Service'+i])],
-  fortress:['deck','captain','leg_l','leg_r','arm_l','arm_r','coat_tails','turret_base','turret_barrel',
+  captain:['captain','Navigator','SoundingMaster','hips','head','leg_l','leg_r','arm_l','arm_r',
+    'coat_tails','hem_l','hem_r','skirt_l','skirt_r','grip_l','grip_r'],
+  fortress:['deck','turret_base','turret_barrel',
     'flak_base','flak_barrel','rotor','bridge','helm','wheel','hatch','hatch_lid','ore','grapple',
     'treasure','chest_lid','wreck','trolley',...parts],
   islands:['island_small','island_medium','island_large'],
 }
 for(const [name,nodes] of Object.entries(required))test(`${name} runtime contracts on all three compressed LODs`,async()=>{
-  let previous=Infinity
+  let previous=Infinity,jointOrder
   for(const lod of [0,1,2]){
     const root=(await io.read(`public/models/${name}-lod${lod}.glb`)).getRoot()
     const nodeMap=new Map(root.listNodes().map(o=>[o.getName(),o]))
     for(const key of nodes)assert.ok(nodeMap.has(key),`missing ${key} in ${name}, LOD${lod}`)
-    if(name==='leviathan'||name==='fortress'){
+    if(name==='leviathan'||name==='captain'){
       assert.ok(root.listSkins().some(s=>s.listJoints().length>=20))
       const clips=name==='leviathan'?['breathe','hit','roar','walk']:['Idle','Jump','Ride','Run','Walk']
       assert.deepEqual(root.listAnimations().map(a=>a.getName()).sort(),clips)
@@ -36,16 +38,35 @@ for(const [name,nodes] of Object.entries(required))test(`${name} runtime contrac
       }),`${action.getName()} is static`)
     }
     if(name==='leviathan')slots.forEach(({x,z},i)=>assert.deepEqual(nodeMap.get(socket(i)).getWorldTranslation(),[x,0,z]))
-    if(name==='fortress'){
+    if(name==='captain'){
       const captain=new Set()
       nodeMap.get('captain').traverse(node=>captain.add(node))
       const bound=[...captain].filter(n=>n.getMesh())
-      assert.ok(bound.length>0)
+      assert.deepEqual(bound.map(n=>n.getName()),['SoundingMaster'])
+      const order=bound[0].getSkin().listJoints().map(j=>j.getName())
+      jointOrder??=order
+      assert.deepEqual(order,jointOrder,'rebind keeps live skeleton indices')
+      assert.equal(root.listMaterials().length,1)
+      for(const tex of root.listTextures())assert.deepEqual(tex.getSize(),Array(2).fill([2048,1024,192][lod]))
       for(const n of bound){
         assert.ok(n.getSkin()?.listJoints().every(j=>captain.has(j)),`Missing a cloned joint for ${n.getName()}`)
         for(const prim of n.getMesh().listPrimitives())assert.ok(prim.getAttribute('WEIGHTS_0')&&prim.getAttribute('JOINTS_0'))
       }
-      for(const clip of root.listAnimations())assert.ok(clip.listChannels().every(ch=>captain.has(ch.getTargetNode())))
+      for(const clip of root.listAnimations()){
+        const channels=clip.listChannels()
+        assert.ok(channels.every(ch=>captain.has(ch.getTargetNode())&&ch.getTargetNode()!==nodeMap.get('captain')))
+        const hips=channels.find(c=>c.getTargetPath()==='translation'&&c.getTargetNode()===nodeMap.get('hips')).getSampler()
+        const duration=hips.getInput().getMax([])[0]
+        assert.ok(Math.abs(duration-({Idle:4,Walk:2/3,Run:.5,Jump:.7,Ride:2.5})[clip.getName()])<1e-5)
+        assert.ok(hips.getOutput().getMin([])[2]>-.07&&hips.getOutput().getMax([])[2]<.07,'in-place gait')
+      }
+    }
+    if(name==='fortress'){
+      assert.equal(root.listAnimations().length,0)
+      assert.equal(root.listSkins().length,0)
+      for(const group of [root.listNodes(),root.listMeshes(),root.listMaterials(),root.listTextures()]){
+        assert.ok(group.every(item=>!/captain|Navigator|SoundingMaster/i.test(item.getName())))
+      }
       for(const [child,parent] of [['turret_barrel','turret_base'],['flak_barrel','flak_base'],['wheel','helm'],['hatch_lid','hatch'],['chest_lid','treasure']]){
         assert.equal(nodeMap.get(child).getParentNode(),nodeMap.get(parent))
       }

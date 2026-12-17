@@ -84,7 +84,8 @@ function simplifySolid(prim, lod, starfall, ship) {
   // cast shoes and narrow trim lanes; reduce repetitive hardware separately.
   if (surface === 'study_pane' || (medium && ['study_enamel', 'study_trim', 'study_navy', 'study_cast', 'study_lamp'].includes(surface))) return indices
   const ratio = surface.startsWith('study_') ? (medium ? .43 : .13)
-    : starfall ? (medium ? .58 : .27) : ship ? (medium ? .23 : .055) : (medium ? .36 : .075)
+    : starfall ? (medium ? .58 : .27) : ship ? (medium ? .23 : .055)
+    : surface === 'captain' ? (medium ? .54 : .045) : (medium ? .36 : .075)
   // Anchor each ship part's outermost points, including thin flag tips and gun muzzles.
   let locks = null
   if (ship) {
@@ -108,6 +109,18 @@ function simplifySolid(prim, lod, starfall, ship) {
   // every split on the tiny bevels would prevent most of the reduction.
   if (!starfall) {
     locks ??= new Uint8Array(positions.length / 3)
+    if (surface === 'captain') {
+      // Preserve the hinge between the belt and the opening front edges.
+      // A long collapse here bridges the thigh at peak knee lift.
+      for (let i = 0; i < locks.length; i++) {
+        const x = Math.abs(positions[i * 3]), y = positions[i * 3 + 1], z = positions[i * 3 + 2]
+        if (y > .765 && y < 1.06 && z < -.116 && x < .25) locks[i] = 1
+        // LOD1 is also the close portrait on touch devices. Preserve the
+        // thin layered lids, irises, facial hair and overlapping cravat folds.
+        if (medium && y > 1.455 && y < 1.755 &&
+            ((x < .085 && z < -.06) || (x < .055 && z < -.01) || (x < .12 && y < 1.59 && z < -.1))) locks[i] = 1
+      }
+    }
     for (let i = 0; i < indices.length; i += 3) {
       for (let k = 0; k < 3; k++) {
         const a = indices[i + k], b = indices[i + (k + 1) % 3]

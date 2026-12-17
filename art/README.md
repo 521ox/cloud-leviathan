@@ -1,6 +1,6 @@
 # Cloud Leviathan art pipeline
 
-Blender owns all five model libraries: the creature and its animation rig (`leviathan`), the deck, captain and machinery (`fortress`), the engine chamber (`core`), the three reusable island sizes (`islands`) and the Starfall landmark (`starfall`). Models are authored in metres. See [the workshop contract](blender/authoring.md) for geometry and pivot conventions.
+Blender owns six model libraries: the creature and its animation rig (`leviathan`), the deck and machinery (`fortress`), the [independent navigator](blender/navigator/README.md) (`captain`), the engine chamber (`core`), the three reusable island sizes (`islands`) and the Starfall landmark (`starfall`). Delivery models use metres. See [the workshop contract](blender/authoring.md) for environment geometry and pivot conventions.
 
 ## Rebuild from source
 
@@ -17,7 +17,7 @@ npm run preview
 - `npm run assets -- --domain fortress` builds an individual library. Repeat `--domain` to select several. `npm run assets:compress` accepts the same domain selection and skips Blender, reusing raw meshes and bakes.
 - `art/blender/` owns geometry, modifiers, rig and procedural materials. `art/bakes/<domain>/` contains the editable high-poly scene, UV-mapped delivery mesh and five PNG maps per atlas. Rebuilding overwrites those outputs. Edit Python rather than generated files to make changes reproducible.
 - Prefabs are separated spatially during projection. After the Cycles pass, the assembly step restores bind positions, actor pivots and socket coordinates. The creature rig and its four NLA tracks are applied to the delivery meshes, not the high-poly sculpt.
-- `fortress-rig.blend` contains the captain's bound delivery meshes and five NLA actions. The in-place Walk and Run clips use nominal speeds of 2.8 and 5.7 m/s; the mixer advances them by the actual distance travelled in deck space. The hold's `bulkhead` surface has its own 4096-pixel atlas, separate from the machinery.
+- `npm run assets -- --domain captain` builds the navigator from the approved MPFB2 data and original tailoring. `tailored.blend` stores the unbound receiver for fast motion-only exports. Walk and Run use nominal speeds of 2.8 and 5.7 m/s; the mixer advances them by the actual distance travelled in deck space. The hold's `bulkhead` surface has its own 4096-pixel atlas, separate from the machinery.
 - `art/pipeline/` processes existing meshes and maps. Albedo is sRGB, tangent normals are +Y, and linear occlusion, roughness and metallic are packed into R, G and B. The Starfall foliage reuses a projected leaf master with per-vertex tint. The raw GLBs are intermediates; the runtime consumes `public/models/<domain>-lod{0,1,2}.glb` with Meshopt and KTX2.
 
 ## Atlas checks and UV layout
