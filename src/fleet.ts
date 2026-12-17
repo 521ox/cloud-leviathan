@@ -14,9 +14,29 @@ const raider:Record<string,[number,number,number]> = {
   deckwork:[.85,.62,.58], Tidefire:[1,.14,.04], crystal:[1,.14,.04],
 }
 
-// GLB leaf scale and translation decode normalized shorts in the flag pivot's
-// frame. Apply only the displacement in leaf space, including in shadow passes.
+// Share two wind graphs across the entire fleet. Per-object uniforms decode
+// Meshopt's normalized leaf TRS without building a shader for each flag.
+function windGraph(hanging:boolean){
+  const phase=uniform(0).onObjectUpdate(({object})=>{
+    const p=object!.parent!.position
+    return p.z*.39+p.y*1.3+p.x
+  })
+  const flow=uniform(new T.Vector2()).onObjectUpdate(({object})=>object!.userData.wind)
+  const scale=uniform(new T.Vector3()).onObjectUpdate(({object})=>object!.scale)
+  const offset=uniform(new T.Vector3()).onObjectUpdate(({object})=>object!.position)
+  const p=positionLocal.mul(scale).add(offset)
+  const wind=flow.x.mul(4.4).add(phase).add(flow.x.mul(2).add(phase).sin().mul(.42))
+  const gust=phase.add(flow.x).cos().mul(.2).add(.8).add(flow.y.mul(.026))
+  const d=hanging?p.y.negate():p.x
+  const a=wind.sub(d.mul(2.8)).add(hanging?p.x.mul(.75):p.y.mul(.38))
+  const lift=d.mul(gust).mul(hanging?.095:.16)
+  const wave=vec3(hanging?a.mul(.5).sin().mul(.42):0,a.cos().mul(.39),a.sin().add(a.mul(2.1).sin().mul(.24)))
+  return positionLocal.add(wave.mul(lift).div(scale))
+}
+const banners=windGraph(true),pennants=windGraph(false)
+
 function cloth(mesh:T.Mesh, flag:T.Object3D, paint:T.MeshStandardMaterial, weather:T.Vector2, previous?:T.MeshStandardNodeMaterial) {
+  mesh.userData.wind=weather
   if(previous) {
     // Wind uniforms refer to this leaf's live TRS. Rebinding only the KTX2
     // samplers avoids recompiling each flag's wind and shadow programs on zoom.
@@ -27,16 +47,7 @@ function cloth(mesh:T.Mesh, flag:T.Object3D, paint:T.MeshStandardMaterial, weath
   const mat=new T.MeshStandardNodeMaterial()
   T.MeshStandardMaterial.prototype.copy.call(mat,paint)
   mat.flatShading=true // derive normals from the displaced surface in the fragment shader
-  const hanging=flag.name.startsWith('flag_house'), origin=flag.position
-  const phase=uniform(origin.z*.39+origin.y*1.3+origin.x), flow=uniform(weather)
-  const scale=uniform(mesh.scale), p=positionLocal.mul(scale).add(uniform(mesh.position))
-  const wind=flow.x.mul(4.4).add(phase).add(flow.x.mul(2).add(phase).sin().mul(.42))
-  const gust=phase.add(flow.x).cos().mul(.2).add(.8).add(flow.y.mul(.026))
-  const d=hanging?p.y.negate():p.x
-  const a=wind.sub(d.mul(2.8)).add(hanging?p.x.mul(.75):p.y.mul(.38))
-  const lift=d.mul(gust).mul(hanging?.095:.16)
-  const wave=vec3(hanging?a.mul(.5).sin().mul(.42):0,a.cos().mul(.39),a.sin().add(a.mul(2.1).sin().mul(.24)))
-  mat.positionNode=positionLocal.add(wave.mul(lift).div(scale))
+  mat.positionNode=flag.name.startsWith('flag_house')?banners:pennants
   return mat
 }
 

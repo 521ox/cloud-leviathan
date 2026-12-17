@@ -2,7 +2,7 @@ import {
   ACESFilmicToneMapping, DataTexture, DataUtils, DirectionalLight, EquirectangularReflectionMapping,
   HalfFloatType, HemisphereLight, LinearFilter, LinearSRGBColorSpace, MathUtils, Matrix4, PCFShadowMap,
   PMREMGenerator, RenderPipeline, RGBAFormat, Vector3,
-  type PerspectiveCamera, type Scene, type WebGPURenderer, type Node,
+  type Object3D, type PerspectiveCamera, type Scene, type WebGPURenderer, type Node,
 } from 'three/webgpu'
 import { cameraPosition, fog, mix, pass, positionWorld, screenUV, uniform, vec3, vec4 } from 'three/tsl'
 import { CSMShadowNode } from 'three/addons/csm/CSMShadowNode.js'
@@ -81,6 +81,7 @@ export class Cinema {
   private readonly masterLight
   private interior?: Scene
   private indoorIntensity = 1
+  private compiling=Promise.resolve()
 
   static async create(renderer: WebGPURenderer, scene: Scene, camera: PerspectiveCamera, tier: Tier) {
     await renderer.init()
@@ -155,7 +156,12 @@ export class Cinema {
     this.halo?.setResolutionScale(scale * .5)
   }
 
-  async prepareInterior(scene:Scene){
+  prepareExterior(root:Object3D){
+    // Serialize first-use material compilation against the actual scene lights.
+    return this.compiling=this.compiling.then(()=>this.renderer.compileAsync(root,this.camera,this.exterior))
+  }
+
+  prepareInterior(scene:Scene){
     this.interior=scene
     this.indoorIntensity=scene.environmentIntensity
     scene.environment=this.masterLight.texture
@@ -167,8 +173,7 @@ export class Cinema {
     view.fov=110;view.near=.07;view.updateProjectionMatrix()
     // compileAsync temporarily redirects rendering until its first yield. Let
     // the current exterior render finish before touching the renderer state.
-    await Promise.resolve()
-    await this.renderer.compileAsync(scene,view)
+    return this.compiling=this.compiling.then(()=>this.renderer.compileAsync(scene,view))
   }
 
   draw(scene: Scene, storm: number, poison: number, shrine?: Vector3): void {

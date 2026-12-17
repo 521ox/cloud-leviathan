@@ -80,22 +80,25 @@ export async function boot(canvas:HTMLCanvasElement){
     hud({failure:true,status:'渲染中断，请尝试兼容模式'})
   }
   renderer.onDeviceLost=stop
+  function render(dt:number){
+    renderer.info.reset()
+    dirty=false;pilot.tick(dt);pilot.view(dt,width,height)
+    sound.update(game,camera,dt)
+    stream.update(game,dt,pilot.near)
+    contact.update(game.inHold?stream.hold!.scene:scene,game)
+    if(game.inHold)cinema.draw(stream.hold!.scene,0,0)
+    else {
+      effects.update(game,stream.kit)
+      if(sky.update(game.clock,camera,game.storm,game.poison))sound.thunder()
+      cinema.draw(scene,game.storm,game.poison,game.active.get('iris')?.pos)
+    }
+  }
   function tick(now:number){
     if(dead)return
     const dt=Math.min(.08,Math.max(0,(now-last)/1000));last=now
     try{
       if(!game.stopped||dirty){
-        renderer.info.reset()
-        dirty=false;pilot.tick(dt);pilot.view(dt,width,height)
-        sound.update(game,camera,dt)
-        stream.update(game,dt,pilot.near)
-        contact.update(game.inHold?stream.hold!.scene:scene,game)
-        if(game.inHold)cinema.draw(stream.hold!.scene,0,0)
-        else {
-          effects.update(game,stream.kit)
-          if(sky.update(game.clock,camera,game.storm,game.poison))sound.thunder()
-          cinema.draw(scene,game.storm,game.poison,game.active.get('iris')?.pos)
-        }
+        render(dt)
         if(!game.study){plot.draw(game.clock);instruments(game)}
         meter.sample(now,game.mode)
       }else{meter.pause();sound.update(game,camera,0)}
@@ -104,7 +107,16 @@ export async function boot(canvas:HTMLCanvasElement){
     }catch(e){stop(e)}
   }
   hud({status:'启动生物机械心脏'})
-  tick(last)
+  // Wait once, not on subsequent frames: WebGPU can return from its first
+  // draw long before the initial shaders are compiled and playable.
+  if('device' in renderer.backend){
+    const device=renderer.backend.device as {queue:{onSubmittedWorkDone:()=>Promise<void>}}|undefined
+    try{
+      render(0)
+      await device?.queue.onSubmittedWorkDone()
+    }catch(error){stop(error)}
+  }
+  last=performance.now();tick(last)
   if(!dead){
     observer.observe(canvas)
     hud({status:'',stats:snapshot(game),pilot,tier,backend,muted,toggleSound})

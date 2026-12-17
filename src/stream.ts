@@ -11,7 +11,7 @@ import { type Island, type Tier, type Voyage } from './voyage'
 import { cacheSite, homeId, type Size } from './space'
 
 type Domain = 'leviathan' | 'fortress' | 'islands' | 'core' | 'starfall'
-type Model = { name:string; result?:GLTF; pending:Promise<GLTF>; touched:number }
+type Model = { name:string; result?:GLTF; pending:Promise<GLTF>; touched:number; prepared?:boolean }
 
 function free(gltf:GLTF){
   const materials=new Set<Material>(), textures=new Set<Texture>()
@@ -59,7 +59,7 @@ class Shelf {
   release(evictIdle=false){
     const now=performance.now(),idle:Model[]=[]
     for(const item of this.data.values()){
-      if(this.used.has(item))item.touched=now
+      if(this.used.has(item)||(!evictIdle&&item.prepared===false))item.touched=now
       else idle.push(item)
     }
     idle.sort((a,b)=>b.touched-a.touched)
@@ -122,6 +122,10 @@ export class Stream {
     if(study)first.push(this.bank.want('starfall',this.shrineDetail))
     await Promise.all(first.map(m=>m.pending))
   }
+  private prepare(model:Model,root:Object3D){
+    model.prepared=false
+    this.cinema.prepareExterior(root).then(()=>{model.prepared=true},error=>{this.bank.error=error})
+  }
   private starfall(game:Voyage){
     const site=game.active.get('iris')
     const visiting=game.physics.bound==='iris'||game.physics.flying&&game.rope?.to.id==='iris'
@@ -135,12 +139,17 @@ export class Stream {
     const lod=visiting?this.shrineDetail:d<(this.shrine?.name==='starfall-lod1'?92:78)?1:2
     const desired=this.bank.want('starfall',lod)
     if(desired.result&&desired!==this.shrine){
-      this.shrine?.result?.scene.removeFromParent()
-      this.shrine=desired
       const root=desired.result.scene
-      root.position.copy(site.pos);root.quaternion.setFromRotationMatrix(site.matrix)
-      root.traverse(o=>{if(o instanceof Mesh){o.castShadow=o.receiveShadow=lod<2}})
-      this.outside.add(root)
+      if(desired.prepared===undefined){
+        root.position.copy(site.pos);root.quaternion.setFromRotationMatrix(site.matrix)
+        root.traverse(o=>{if(o instanceof Mesh){o.castShadow=o.receiveShadow=lod<2}})
+        desired.prepared=game.study||this.tier!=='high'
+        if(!desired.prepared)this.prepare(desired,root)
+      }
+      if(desired.prepared){
+        this.shrine?.result?.scene.removeFromParent()
+        this.shrine=desired;this.outside.add(root)
+      }
     }
     if(this.shrine)this.bank.used.add(this.shrine)
   }
@@ -207,6 +216,13 @@ export class Stream {
     const primary=this.actors.get(homeId)
     if(primary&&primary.kit!==this.captainKit){
       this.captainKit=primary.kit
+      // The emissive wreck is absent from intact ships. Don't compile its
+      // material synchronously on the frame a projectile destroys a module.
+      if(high&&primary.kit.prepared===undefined){
+        const wreck=primary.kit.result!.scene.getObjectByName('wreck')!
+        wreck.traverse(o=>{if(o instanceof Mesh)o.castShadow=o.receiveShadow=true})
+        this.prepare(primary.kit,wreck)
+      }
       if(this.captain)this.captain.rebind(primary.kit.result!)
       else{this.captain=new Captain(primary.kit.result!);this.outside.add(this.captain.root)}
       this.treasure?.removeFromParent()
