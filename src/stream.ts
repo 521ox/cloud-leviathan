@@ -3,6 +3,7 @@ import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js'
 import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js'
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 import { ShipView } from './fleet'
+import { assetUrl } from './assetUrl.ts'
 import { DeckLibrary } from './fleet/deck'
 import { Captain } from './captain'
 import { warmHatch } from './runtime'
@@ -53,7 +54,7 @@ class Shelf {
     const name=`${domain}-lod${level}`
     let model=this.data.get(name)
     if(!model){
-      const item:Model={name,pending:this.loader.loadAsync(`./models/${name}.glb`),touched:0}
+      const item:Model={name,pending:this.loader.loadAsync(assetUrl(`models/${name}.glb`)),touched:0}
       this.data.set(name,item)
       item.pending.then(gltf=>{
         if(this.data.get(name)!==item){free(gltf);return}

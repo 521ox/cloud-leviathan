@@ -2,6 +2,7 @@ import * as T from 'three/webgpu'
 import { cameraPosition, materialColor, mix, normalMap, normalWorld, positionLocal, positionView, positionWorld, smoothstep, texture, uniform, uv, vec3, vertexColor } from 'three/tsl'
 import type { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js'
 import type { Tier } from '../sim/view.ts'
+import { assetUrl } from '../assetUrl.ts'
 
 const finishes = {
   oak:    {metal:0, edge:0xd6a875},
@@ -87,7 +88,7 @@ export class DeckLibrary {
 
   async load(loader:KTX2Loader, tier:Tier) {
     const load = async (name:string) => {
-      const map = await loader.loadAsync(`./deck/${name}.ktx2`)
+      const map = await loader.loadAsync(assetUrl(`deck/${name}.ktx2`))
       if (this.disposed) { map.dispose(); return }
       this.maps.set(name,map)
       if (name!=='joinery') map.wrapS=map.wrapT=T.RepeatWrapping
