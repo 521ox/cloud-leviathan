@@ -11,11 +11,11 @@ import { listTextureInfoByMaterial } from '@gltf-transform/functions'
 const exe = process.platform === 'win32' ? 'basisu.exe' : 'basisu'
 const basis = fileURLToPath(import.meta.resolve(`@gpu-tex-enc/basis/bin/${process.platform}-${process.arch}/${exe}`))
 
-async function readMap(path, limit, slot) {
+async function readMap(path, limit, slot, kernel = 'lanczos3') {
   // Drop the bake's unused alpha before filtering to retain the RGB island padding.
   const { data, info } = await sharp(path, { ignoreIcc: slot !== 'albedo' })
     .removeAlpha().raw().toBuffer({ resolveWithObject: true })
-  const image = sharp(data, { raw: info }).resize(limit, limit, { fit: 'inside', withoutEnlargement: true })
+  const image = sharp(data, { raw: info }).resize(limit, limit, { fit: 'inside', withoutEnlargement: true, kernel })
   if (slot === 'albedo') image.pipelineColourspace('scrgb').toColourspace('srgb')
   return image
 }
@@ -90,6 +90,7 @@ export async function bindBakes(doc, rawDir, lod, starfall, ship) {
         let limit = starfall ? (name === 'leaf' ? 512 : 2048) >> lod
           : [2048, slot === 'albedo' ? 512 : 256, 128][lod]
         if (name === 'bulkhead') limit = [4096, 2048, 512][lod]
+        if (name === 'captain') limit = [2048, 1024, 192][lod]
         if (ship && lod) {
           const accent = name === 'crystal' || name === 'Tidefire'
           if (lod === 2) limit = accent ? 64 : 96
@@ -97,7 +98,11 @@ export async function bindBakes(doc, rawDir, lod, starfall, ship) {
           else if (slot !== 'albedo') limit = 192
         }
         if (study) limit = [slot === 'normal' ? 1024 : 512, slot === 'albedo' ? 256 : 128, 64][lod]
-        const image = slot === 'orm' ? await packChannels(path, limit, ['ao', 'roughness', 'metallic']) : await readMap(path(slot), limit, slot)
+        // At 1K, ETC1S encoded a white block at the lip after Lanczos
+        // downsampling. Mitchell keeps the lip colour on this albedo.
+        const portrait = name === 'captain' && lod === 1 && slot === 'albedo'
+        const image = slot === 'orm' ? await packChannels(path, limit, ['ao', 'roughness', 'metallic'])
+          : await readMap(path(slot), limit, slot, portrait ? 'mitchell' : undefined)
         const bytes = await encode(dir, image, slot, name === 'bulkhead', tiled && slot !== 'orm')
         const map = doc.createTexture(`${atlas}_${slot}`).setImage(bytes).setMimeType('image/ktx2')
         if (study) joinery.set(slot, map)

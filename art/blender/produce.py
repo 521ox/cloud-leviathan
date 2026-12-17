@@ -255,7 +255,7 @@ def separate_projection(mesh):
 
 def bake(name,receiver):
     extent={'leaf':512,'filament':512,'crystal':512,'Tidefire':512,'pericardium':512,
-            'hide_ventricle':1024,'ichor':1024,'captain':1536,'gardens':1536,'joinery':1024}
+            'hide_ventricle':1024,'ichor':1024,'gardens':1536,'joinery':1024}
     width=args.size*2 if name=='bulkhead' else min(args.size,extent.get(name,args.size))
     trees=receiver.active_material.node_tree
     node=trees.nodes.new('ShaderNodeTexImage')
@@ -272,7 +272,7 @@ def bake(name,receiver):
     for obj in receivers.values():obj.hide_render=obj!=receiver
     select([*targets,receiver],receiver)
     cage={'column':.021,'bark':.038,'rock':.155,'leaf':.035,'leviathan':.27,'harness':.12,
-          'Tidefire':.037,'captain':.005,'core':.035,'machinery':.028,'islands':.13,
+          'Tidefire':.037,'core':.035,'machinery':.028,'islands':.13,
           'gardens':.067,'hide_ventricle':.058,'pericardium':.04,'ichor':.012}.get(name,.018)
     channels=[('albedo','EMIT'),('normal','NORMAL'),('roughness','ROUGHNESS'),('metallic','EMIT'),('ao','AO')]
     if name=='joinery':channels.extend([('wear','EMIT'),('soil','EMIT')])
@@ -371,8 +371,7 @@ else:
     workshop=Workshop(domain)
     design.build(workshop)
     if domain=='fortress':
-        import captain, grapple, salvage
-        captain.build(workshop)
+        import grapple, salvage
         grapple.build(workshop)
         salvage.build(workshop)
     say('pieces',len(workshop.parts),'pivots',len(workshop.pivots),'Boolean cuts',workshop.cuts)
@@ -413,12 +412,8 @@ else:
         models.extend(split_receiver(workshop,receiver,nodes))
         bpy.data.objects.remove(receiver,do_unlink=True)
     if domain=='leviathan':design.rig(nodes['Recoil'],models)
-    if domain=='fortress':
-        import captain_rig
-        captain_rig.rig(nodes['captain'])
-        bpy.ops.wm.save_as_mainfile(filepath=str(out/'fortress-rig.blend'),compress=True,copy=True)
 bpy.ops.export_scene.gltf(filepath=str(out/(domain+'.glb')),export_format='GLB',use_selection=False,
     export_materials='EXPORT',export_vertex_color='ACTIVE',export_texcoords=True,export_normals=True,
-    export_animations=domain in ('leviathan','fortress'),export_animation_mode='NLA_TRACKS',
+    export_animations=domain=='leviathan',export_animation_mode='NLA_TRACKS',
     export_cameras=False,export_lights=False,export_yup=True)
 say('complete',out)

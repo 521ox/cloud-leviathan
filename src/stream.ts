@@ -12,7 +12,7 @@ import { Hold } from './hold'
 import type { IslandView, Tier, GameView } from './sim/view'
 import { cacheSite, homeId, type Size } from './space'
 
-type Domain = 'leviathan' | 'fortress' | 'islands' | 'core' | 'starfall'
+type Domain = 'leviathan' | 'fortress' | 'captain' | 'islands' | 'core' | 'starfall'
 type Model = { name:string; result?:GLTF; pending:Promise<GLTF>; touched:number; prepared?:boolean }
 
 function free(gltf:GLTF){
@@ -113,7 +113,8 @@ export class Stream {
   private captain?:Captain
   private treasure?:Object3D
   private captainKit?:Model
-  get kit(){return this.captainKit?.result?.scene}
+  private readonly touch=matchMedia('(pointer: coarse)').matches
+  get kit(){return this.actors.get(homeId)?.kit.result?.scene}
   private shrine?:Model
   private hatchWarm=false
   private get shrineDetail(){return this.tier==='high'?0:1}
@@ -128,6 +129,7 @@ export class Stream {
   async initial(study:boolean,loaded:(count:number,total:number)=>void){
     const first=[this.bank.want('leviathan',1),this.bank.want('fortress',1),this.bank.want('islands',2)]
     if(study)first.push(this.bank.want('starfall',this.shrineDetail))
+    else first.push(this.bank.want('captain',2))
     let count=0
     loaded(count,first.length)
     await Promise.all(first.map(m=>m.pending.then(()=>loaded(++count,first.length))))
@@ -211,6 +213,7 @@ export class Stream {
   }
   private fleet(game:GameView,near:boolean){
     const {run:{home},physics}=game
+    const previousDeck=this.actors.get(homeId)?.kit
     const high=this.tier==='high'
     for(const s of game.run.ships){
       const distance=s.pos.distanceTo(home.pos), isHome=s===home
@@ -245,8 +248,7 @@ export class Stream {
     const primary=this.actors.get(homeId)
     if(primary&&this.deckState==='idle'&&!game.ui.study)void this.prepareDeck(primary.kit)
     if(this.deckState==='ready')for(const actor of this.actors.values())actor.view.bindDeck(this.bank.deck)
-    if(primary&&primary.kit!==this.captainKit){
-      this.captainKit=primary.kit
+    if(primary&&primary.kit!==previousDeck){
       // The emissive wreck is absent from intact ships. Don't compile its
       // material synchronously on the frame a projectile destroys a module.
       if(high&&primary.kit.prepared===undefined){
@@ -254,13 +256,25 @@ export class Stream {
         wreck.traverse(o=>{if(o instanceof Mesh)o.castShadow=o.receiveShadow=true})
         this.prepare(primary.kit,wreck)
       }
-      if(this.captain)this.captain.rebind(primary.kit.result!)
-      else{this.captain=new Captain(primary.kit.result!);this.outside.add(this.captain.root)}
+      this.captain?.bindDeck(primary.kit.result!)
       this.treasure?.removeFromParent()
       this.treasure=primary.kit.result!.scene.getObjectByName('treasure')!.clone()
       this.treasure.traverse(o=>{if(o instanceof Mesh)o.castShadow=o.receiveShadow=true})
       this.outside.add(this.treasure)
     }
+    if(game.ui.study)return
+    if(game.mode==='walk'||game.mode==='sail'||game.inHold){
+      // The wide sailing view needs only a silhouette. Even on touch/eco,
+      // walking uses the dedicated 1K maps rather than distant deck detail.
+      const level=game.mode==='sail'?(near&&this.tier!=='low'?1:2):high&&!this.touch?0:1
+      const model=this.bank.want('captain',level)
+      if(primary&&model.result&&model!==this.captainKit){
+        if(this.captain)this.captain.rebind(model.result)
+        else{this.captain=new Captain(model.result,primary.kit.result!);this.outside.add(this.captain.root)}
+        this.captainKit=model
+      }
+    }
+    if(this.captainKit)this.bank.used.add(this.captainKit)
   }
   private unloadOutdoor(){
     this.treasure?.removeFromParent();this.treasure=undefined
@@ -275,7 +289,7 @@ export class Stream {
   private refreshChunks(game:GameView,near:boolean){
     const indoors=game.inHold
     // Wait for the close deck to bind before competing for bandwidth at spawn.
-    const deckReady=this.tier!=='high'||this.captainKit?.name==='fortress-lod0'
+    const deckReady=this.tier!=='high'||this.actors.get(homeId)?.kit.name==='fortress-lod0'
     this.hatchWarm=warmHatch(game,deckReady,this.hatchWarm)
     if(this.hatchWarm||this.preparing){
       const core=this.bank.want('core',this.tier==='high'?0:1)
@@ -288,7 +302,7 @@ export class Stream {
     if(!indoors||game.transition||game.raid?.remaining){
       this.fleet(game,near);this.terrain(game)
     }else this.unloadOutdoor()
-    this.reportReady(!!this.hold&&!this.preparing,this.actors.has(homeId)&&this.rocks.size>0)
+    this.reportReady(!!this.hold&&!this.preparing,this.actors.has(homeId)&&this.rocks.size>0&&(game.ui.study||!!this.captain))
     if(typeof this.deckState==='object')this.bank.used.add(this.deckState)
     this.bank.release(indoors&&!game.transition)
   }

@@ -17,7 +17,7 @@ export async function copyBasis() {
   await copyFile(new URL(import.meta.resolve('@gpu-tex-enc/basis/LICENSE')), new URL('LICENSE', target))
 }
 
-function removeRestChannels(root) {
+function removeRestChannels(root, captain) {
   for (const clip of root.listAnimations()) {
     const removed = new Set()
     for (const channel of clip.listChannels()) {
@@ -29,8 +29,13 @@ function removeRestChannels(root) {
       const keys = sampler.getOutput().getArray()
       // Blender's static keys differ from node TRS by up to 3.82e-6. Tolerate
       // that export noise only after proving every key is exactly identical.
-      if (keys.every((v, i) => v === keys[i % rest.length]) &&
-          rest.every((v, i) => Math.abs(v - keys[i]) < 1e-5)) {
+      const staticRest = keys.every((v, i) => v === keys[i % rest.length]) &&
+        rest.every((v, i) => Math.abs(v - keys[i]) < 1e-5)
+      // Blender decomposes the navigator's unkeyed local matrices with
+      // frame-dependent noise. Keep hip motion and raised cap translations.
+      const bindOnly = captain && path !== 'rotation' && node.getName() !== 'hips' &&
+        keys.every((v, i) => Math.abs(v - rest[i % rest.length]) < 3e-5)
+      if (staticRest || bindOnly) {
         removed.add(sampler)
         channel.dispose()
       }
@@ -47,7 +52,7 @@ export async function* compressDomain(rawDir, domain) {
   const source = await io.read(join(rawDir, `${domain}.glb`))
   const starfall = domain === 'starfall'
   const root = source.getRoot()
-  if (domain === 'leviathan') removeRestChannels(root)
+  if (domain === 'leviathan' || domain === 'captain') removeRestChannels(root, domain === 'captain')
   const staticLeaves = domain === 'fortress' || domain === 'islands'
   const ship = domain === 'fortress' || domain === 'leviathan'
   const names = root.listMaterials().map(material => material.getName()).sort()
@@ -72,11 +77,10 @@ export async function* compressDomain(rawDir, domain) {
     const doc = cloneDocument(source)
     if (lod) reduceGeometry(doc, lod, starfall, ship)
     await bindBakes(doc, rawDir, lod, starfall, ship)
-    // Position quantization adjusts the captain's inverse binds; preserve
-    // the original joint indices and weights on all three delivery meshes.
+    // Keep original joint indices and weights on all three delivery meshes.
     const compact = lod > 0 && (staticLeaves || domain === 'leviathan')
     await doc.transform(
-      quantize({ pattern: starfall || staticLeaves ? /^(POSITION|NORMAL|TANGENT|TEXCOORD_|COLOR_)/ : /^(NORMAL|TANGENT|TEXCOORD_|COLOR_)/, normalizeWeights: false,
+      quantize({ pattern: starfall || staticLeaves || domain === 'captain' ? /^(POSITION|NORMAL|TANGENT|TEXCOORD_|COLOR_)/ : /^(NORMAL|TANGENT|TEXCOORD_|COLOR_)/, normalizeWeights: false,
         quantizePosition: compact ? 13 : 15, quantizeTexcoord: compact ? 12 : 14,
         quantizeNormal: compact ? 8 : 10, quantizeColor: 8, cleanup: false }),
       reorder({ encoder: MeshoptEncoder, target: 'size', cleanup: false }),

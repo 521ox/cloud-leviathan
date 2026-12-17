@@ -170,7 +170,6 @@ for (const domain of domains) test(`${domain} main surfaces have no reversed nor
   let total = 0, inverted = 0
   for (const { node, material, tri, area, uv } of faces(await read(domain, 0))) {
     if (area <= .015) continue
-    if (material.getName() === 'captain') continue // character clothing is outside the environment bake
     const pivot = node.getParentNode()?.getName(), center = tri.getMidpoint(new Vector3()), nz = tri.getNormal(new Vector3()).z
     const blade = pivot === 'rotor' && Math.abs(nz) > .72 && Math.hypot(center.x, center.y - 3.56) > .53
     if (!maps.has(material)) maps.set(material, decode(material.getNormalTexture().getImage()))
