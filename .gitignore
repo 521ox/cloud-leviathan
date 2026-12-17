@@ -1,0 +1,6 @@
+node_modules/
+dist/
+art/bakes/
+acceptance/
+.DS_Store
+Thumbs.db

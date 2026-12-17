@@ -1,0 +1,274 @@
+import { Group, InstancedMesh, Matrix4, Mesh, Object3D, Scene, SkinnedMesh, Texture, type Material, type WebGPURenderer } from 'three/webgpu'
+import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js'
+import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js'
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
+import { ShipView } from './fleet'
+import { Captain } from './captain'
+import type { Cinema } from './cinema'
+import type { Soundscape } from './audio'
+import { Hold } from './hold'
+import { type Island, type Tier, type Voyage } from './voyage'
+import { cacheSite, homeId, type Size } from './space'
+
+type Domain = 'leviathan' | 'fortress' | 'islands' | 'core' | 'starfall'
+type Model = { name:string; result?:GLTF; pending:Promise<GLTF>; touched:number }
+
+function free(gltf:GLTF){
+  const materials=new Set<Material>(), textures=new Set<Texture>()
+  gltf.scene.traverse(o=>{
+    if(o instanceof SkinnedMesh)o.skeleton.dispose()
+    if(!(o instanceof Mesh))return
+    o.geometry.dispose()
+    for(const m of [o.material].flat())materials.add(m)
+  })
+  for(const material of materials){
+    for(const value of Object.values(material))if(value instanceof Texture)textures.add(value)
+    material.dispose()
+  }
+  for(const texture of textures)texture.dispose()
+}
+
+// The shelf alone owns shared GLB buffers. Actors retain their old LOD until its replacement is ready.
+class Shelf {
+  private readonly data=new Map<string,Model>()
+  private readonly ktx=new KTX2Loader().setWorkerLimit(2).setTranscoderPath('./basis/')
+  private readonly loader=new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)
+  readonly used=new Set<Model>()
+  private readonly idleLimit:number
+  error:unknown
+  constructor(renderer:WebGPURenderer,tier:Tier){
+    MeshoptDecoder.useWorkers(tier==='high'?2:1)
+    this.loader.setKTX2Loader(this.ktx.detectSupport(renderer))
+    this.idleLimit=tier==='high'?3:tier==='medium'?2:1
+  }
+  want(domain:Domain,level:number){
+    const name=`${domain}-lod${level}`
+    let model=this.data.get(name)
+    if(!model){
+      const item:Model={name,pending:this.loader.loadAsync(`./models/${name}.glb`),touched:0}
+      this.data.set(name,item)
+      item.pending.then(gltf=>{
+        if(this.data.get(name)!==item){free(gltf);return}
+        item.result=gltf
+      },error=>{if(this.data.get(name)===item)this.error=error})
+      model=item
+    }
+    this.used.add(model)
+    return model
+  }
+  release(evictIdle=false){
+    const now=performance.now(),idle:Model[]=[]
+    for(const item of this.data.values()){
+      if(this.used.has(item))item.touched=now
+      else idle.push(item)
+    }
+    idle.sort((a,b)=>b.touched-a.touched)
+    // Spare models are bounded separately from required assets. Keep a recently
+    // used level warm across zoom reversals and short trips through the hatch.
+    for(const [i,item] of idle.entries()){
+      if(!evictIdle&&i<this.idleLimit&&now-item.touched<30_000)continue
+      if(item.result)free(item.result)
+      this.data.delete(item.name)
+    }
+    this.used.clear()
+  }
+  dispose(){this.used.clear();this.release(true);this.ktx.dispose();MeshoptDecoder.useWorkers(0)}
+}
+
+class Islands {
+  readonly nodes=new Group()
+  readonly model:Model
+  readonly ids:string
+  readonly members:Set<string>
+  constructor(items:Island[], model:Model, size:Size) {
+    this.model=model;this.members=new Set(items.map(o=>o.id));this.ids=[...this.members].join(',')
+    const source=model.result!.scene
+    source.updateMatrixWorld(true)
+    const prefab=source.getObjectByName('island_'+size)!
+    prefab.traverse(o=>{
+      if(!(o instanceof Mesh))return
+      const batch=new InstancedMesh(o.geometry,o.material,items.length)
+      batch.castShadow=!model.name.endsWith('2');batch.receiveShadow=batch.castShadow
+      items.forEach((island,i)=>batch.setMatrixAt(i,new Matrix4().multiplyMatrices(island.matrix,o.matrixWorld)))
+      this.nodes.add(batch)
+    })
+  }
+  dispose(){this.nodes.removeFromParent();this.nodes.traverse(o=>{if(o instanceof InstancedMesh)o.dispose()})}
+}
+
+type Actor = { creature:Model; kit:Model; view:ShipView }
+export class Stream {
+  private readonly bank:Shelf
+  private readonly actors=new Map<string,Actor>()
+  private readonly rocks=new Map<string,Islands>()
+  private readonly tier:Tier
+  private readonly outside:Scene
+  private preparing=false
+  private captain?:Captain
+  private treasure?:Object3D
+  private captainKit?:Model
+  get kit(){return this.captainKit?.result?.scene}
+  private shrine?:Model
+  private hatchWarm=false
+  private get shrineDetail(){return this.tier==='high'?0:1}
+  private prevBound=''
+  hold?:Hold
+  private refresh=0
+  constructor(renderer:WebGPURenderer,scene:Scene,tier:Tier,private readonly cinema:Cinema,private readonly sound:Soundscape){
+    this.bank=new Shelf(renderer,tier);this.outside=scene;this.tier=tier
+  }
+  async initial(study:boolean){
+    const first=[this.bank.want('leviathan',1),this.bank.want('fortress',1),this.bank.want('islands',2)]
+    if(study)first.push(this.bank.want('starfall',this.shrineDetail))
+    await Promise.all(first.map(m=>m.pending))
+  }
+  private starfall(game:Voyage){
+    const site=game.active.get('iris')
+    const visiting=game.physics.bound==='iris'||game.physics.flying&&game.rope?.to.id==='iris'
+    const d=site?.pos.distanceTo(game.home.pos)??Infinity
+    if(!site||(!visiting&&d>240)){
+      this.shrine?.result?.scene.removeFromParent();this.shrine=undefined;return
+    }
+    // Stream the unique landmark on approach; the common distant island impostor
+    // stays in the chunk until a complete mesh and its baked maps are resident.
+    if(!visiting&&!this.shrine&&d>100&&game.home.speed<.1)return
+    const lod=visiting?this.shrineDetail:d<(this.shrine?.name==='starfall-lod1'?92:78)?1:2
+    const desired=this.bank.want('starfall',lod)
+    if(desired.result&&desired!==this.shrine){
+      this.shrine?.result?.scene.removeFromParent()
+      this.shrine=desired
+      const root=desired.result.scene
+      root.position.copy(site.pos);root.quaternion.setFromRotationMatrix(site.matrix)
+      root.traverse(o=>{if(o instanceof Mesh){o.castShadow=o.receiveShadow=lod<2}})
+      this.outside.add(root)
+    }
+    if(this.shrine)this.bank.used.add(this.shrine)
+  }
+  private terrain(game:Voyage){
+    const sets=new Map<string,Island[]>()
+    const far=this.bank.want('islands',2)
+    this.starfall(game)
+    for(const island of game.active.values()){
+      if(island.id==='iris'&&this.shrine)continue
+      const d=game.home.pos.distanceTo(island.pos)
+      let lod=2
+      if(island.id==='iris')lod=2
+      else if(game.physics.bound===island.id||game.physics.flying&&game.rope?.to===island)lod=this.tier==='low'?1:0
+      else if(d<(this.rocks.get(island.space+'1')?.members.has(island.id)?106:88)&&this.tier!=='low')lod=1
+      const model=lod===2?far:this.bank.want('islands',lod)
+      const key=island.space+(model.result?lod:2)
+      if(!sets.has(key))sets.set(key,[])
+      sets.get(key)!.push(island)
+    }
+    for(const [key,cluster] of this.rocks){
+      if(sets.get(key)?.map(o=>o.id).join(',')!==cluster.ids){cluster.dispose();this.rocks.delete(key)}
+    }
+    for(const [key,items] of sets){
+      if(this.rocks.has(key))continue
+      const model=this.bank.want('islands',Number(key.slice(-1)))
+      if(!model.result)continue
+      const cluster=new Islands(items,model,items[0].space)
+      this.outside.add(cluster.nodes);this.rocks.set(key,cluster)
+    }
+  }
+  private fleet(game:Voyage,near:boolean){
+    const {home,physics}=game
+    const high=this.tier==='high'
+    for(const s of game.ships){
+      const distance=s.pos.distanceTo(home.pos), isHome=s===home
+      const rider=physics.bound===s.id||game.rope?.to===s
+      const old=this.actors.get(s.id)
+      if(!isHome && !rider && distance>1000){old?.view.dispose();this.actors.delete(s.id);continue}
+      // A moving hull fills the same number of pixels as a stationary one.
+      // On foot only the deck needs close detail, not the creature beneath it.
+      const zoomed=game.mode==='sail'&&near
+      // The first raider already lies in cannon range. Reuse the resident
+      // home LOD there instead of initializing its shadow materials mid-fight.
+      const nearEnemy=old?.creature.name==='leviathan-lod1'
+      const range=high?(nearEnemy?360:325):(nearEnemy?188:166)
+      const remote=rider||distance<range?1:2
+      const bodyLevel=isHome?(old&&zoomed&&high?0:1):remote
+      const deckLevel=isHome?(old&&(zoomed||game.mode==='walk'&&!game.study)&&high?0:1):rider&&high?0:remote
+      const creature=this.bank.want('leviathan',bodyLevel),kit=this.bank.want('fortress',deckLevel)
+      if(old?.kit===kit&&old.creature===creature)continue
+      if(!creature.result||!kit.result){
+        if(old){this.bank.used.add(old.kit);this.bank.used.add(old.creature)}
+        continue
+      }
+      const quality=bodyLevel===2?'low':this.tier
+      if(old){
+        old.view.rebind(creature.result,kit.result,quality)
+        old.creature=creature;old.kit=kit
+      }else{
+        const view=new ShipView(s,creature.result,kit.result,quality,p=>this.sound.roar(p))
+        this.actors.set(s.id,{view,creature,kit});this.outside.add(view.root)
+      }
+    }
+    const primary=this.actors.get(homeId)
+    if(primary&&primary.kit!==this.captainKit){
+      this.captainKit=primary.kit
+      if(this.captain)this.captain.rebind(primary.kit.result!)
+      else{this.captain=new Captain(primary.kit.result!);this.outside.add(this.captain.root)}
+      this.treasure?.removeFromParent()
+      this.treasure=primary.kit.result!.scene.getObjectByName('treasure')!.clone()
+      this.treasure.traverse(o=>{if(o instanceof Mesh)o.castShadow=o.receiveShadow=true})
+      this.outside.add(this.treasure)
+    }
+  }
+  private unloadOutdoor(){
+    this.treasure?.removeFromParent();this.treasure=undefined
+    this.shrine?.result?.scene.removeFromParent();this.shrine=undefined
+    this.captain?.dispose();this.captainKit=this.captain=undefined
+    this.actors.forEach(a=>a.view.dispose());this.actors.clear()
+    this.rocks.forEach(o=>o.dispose());this.rocks.clear()
+  }
+  private unloadHold(){
+    if(this.hold){this.cinema.releaseInterior();this.hold.dispose();this.hold=undefined}
+  }
+  private refreshChunks(game:Voyage,near:boolean){
+    const indoors=game.inHold
+    this.hatchWarm=indoors||game.indoorRequest||(game.mode==='walk'&&game.aboard&&game.physics.foot.length()<(this.hatchWarm?12:7))
+    if(this.hatchWarm||this.preparing){
+      const core=this.bank.want('core',this.tier==='high'?0:1)
+      if(!this.hold&&core.result){
+        this.hold=new Hold(core.result.scene,()=>this.sound.heartbeat())
+        this.preparing=true
+        this.cinema.prepareInterior(this.hold.scene).then(()=>{this.preparing=false},error=>{this.bank.error=error})
+      }
+      game.indoorReady=!!this.hold&&!this.preparing
+    }else {this.unloadHold();game.indoorReady=false}
+    if(!indoors||game.transition){
+      this.fleet(game,near);this.terrain(game)
+    }else this.unloadOutdoor()
+    game.outdoorReady=this.actors.has(homeId)&&this.rocks.size>0
+    this.bank.release(indoors&&!game.transition)
+  }
+  update(game:Voyage,dt:number,near:boolean){
+    if(this.bank.error)throw this.bank.error
+    this.outside.visible=!game.inHold
+    this.refresh-=dt
+    const changed=game.physics.bound!==this.prevBound
+    this.prevBound=game.physics.bound
+    // PC keeps the exact outdoor snapshot resident. Smaller devices evict it
+    // once on entry and only reload it while the return hatch is opening.
+    const refresh=game.inHold?this.tier!=='high'&&(changed||game.transition>0):changed||this.refresh<=0||game.transition>0
+    if(refresh){
+      this.refreshChunks(game,near);this.refresh=.3
+    }
+    if(game.inHold){this.hold!.update(game.holdClock,dt,game.faults[0]/100,game.task,game.progress,game.station);return}
+    for(const a of this.actors.values())a.view.update(game,dt)
+    if(this.treasure){
+      const site=game.physics.flying?game.rope!.to:game.world
+      this.treasure.visible=!game.study&&site.id!==homeId
+      if(this.treasure.visible){
+        this.treasure.position.set(cacheSite.x,.04,cacheSite.z).applyMatrix4(site.matrix)
+        this.treasure.quaternion.setFromRotationMatrix(site.matrix)
+        const lid=this.treasure.getObjectByName('chest_lid')!
+        const angle=!game.physics.flying&&game.recovered?-1.92:0
+        lid.rotation.x+=(angle-lid.rotation.x)*(1-Math.exp(-9*dt))
+      }
+    }
+    this.captain?.update(game,dt)
+  }
+  dispose(){this.unloadOutdoor();this.unloadHold();this.bank.dispose()}
+}

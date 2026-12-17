@@ -1,0 +1,64 @@
+import { CanvasTexture, InstancedMesh, Matrix4, MeshBasicMaterial, PlaneGeometry, type Scene } from 'three/webgpu'
+import { slots } from './space'
+import type { Voyage } from './voyage'
+
+// Sub-pixel contacts disappear from half-resolution depth. A short-range soft
+// occlusion footprint remains under the boots, machinery beds and pipe collars.
+export class Contact {
+  private readonly surface=new PlaneGeometry(1,1).rotateX(-Math.PI/2)
+  private readonly map:CanvasTexture
+  private readonly material:MeshBasicMaterial
+  private readonly decals:InstancedMesh
+  private readonly m=new Matrix4()
+  private count=0
+  constructor(){
+    const canvas=document.createElement('canvas');canvas.width=canvas.height=128
+    const context=canvas.getContext('2d')!
+    const radial=context.createRadialGradient(64,64,0,64,64,64)
+    radial.addColorStop(0,'rgba(0,0,0,.94)');radial.addColorStop(.33,'rgba(0,0,0,.84)')
+    radial.addColorStop(.56,'rgba(0,0,0,.58)');radial.addColorStop(.81,'rgba(0,0,0,.13)');radial.addColorStop(1,'rgba(0,0,0,0)')
+    context.fillStyle=radial;context.fillRect(0,0,128,128)
+    this.map=new CanvasTexture(canvas)
+    this.material=new MeshBasicMaterial({map:this.map,transparent:true,depthWrite:false,opacity:.86,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1})
+    this.decals=new InstancedMesh(this.surface,this.material,96);this.decals.frustumCulled=false
+  }
+  private press(frame:Matrix4,x:number,y:number,z:number,w:number,d:number){
+    this.m.makeScale(w,1,d).setPosition(x,y,z).premultiply(frame)
+    this.decals.setMatrixAt(this.count++,this.m)
+  }
+  update(scene:Scene,g:Voyage){
+    if(this.decals.parent!==scene)scene.add(this.decals)
+    this.count=0
+    if(g.inHold){
+      const frame=g.world.matrix
+      this.press(frame,0,.055,-6,10.5,10.5)
+      for(const side of [-1,1]){
+        this.press(frame,side*8.72,.06,-6.36,5.1,5.5)
+        this.press(frame,side*7,.06,-3,3.8,3.4)
+        this.press(frame,side*6,4.05,9,4.8,4)
+      }
+    }else{
+      for(const ship of g.ships){
+        if(ship.pos.distanceTo(g.home.pos)>350)continue
+        ship.loadout.forEach((part,i)=>{
+          if(!part)return
+          const slot=slots[i]
+          this.press(ship.matrix,slot.x,.042,slot.z,5.9,5.35)
+        })
+        this.press(ship.matrix,0,.036,-16,3.2,2.9)
+        this.press(ship.matrix,0,.034,17,9,8)
+        this.press(ship.matrix,0,.035,0,4.25,4.2)
+      }
+      if(!g.physics.flying&&!g.study){
+        const f=g.world,b=g.physics.foot
+        if(b.y<1){
+          const y=f.space==='deck'?.046:.11
+          this.press(f.matrix,b.x,y,b.z,1.55,1.2)
+          for(const s of [-1,1])this.press(f.matrix,b.x+s*.112,y,b.z-.055,.43,.68)
+        }
+      }
+    }
+    this.decals.count=this.count;this.decals.instanceMatrix.needsUpdate=true
+  }
+  dispose(){this.decals.removeFromParent();this.decals.dispose();this.surface.dispose();this.material.dispose();this.map.dispose()}
+}

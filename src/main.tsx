@@ -1,0 +1,160 @@
+import { useEffect, useRef, type PointerEvent } from 'react'
+import { createRoot } from 'react-dom/client'
+import { Crest, Icon } from './artwork'
+import { aims, catalogue, parts, stations, type Command } from './voyage'
+import { gunLabel, hud, repairBar, speedReadout, useHud, type Info, type Pilot } from './hud'
+import './style.css'
+
+function Identity(){return <div className="identity"><Crest/><div><h1>云海巨兽</h1><span>LEVIATHAN</span></div></div>}
+const chapters=['初航','筑垒','脉动','接舷','追猎','归航']
+const tiers={high:'极致',medium:'均衡',low:'流畅'}
+const tileNames={turbine:'涡轮',boiler:'锅炉',forge:'炼钢',hook:'钩索',watch:'瞭望',cannon:'重炮',flak:'防空',wall:'护墙'}
+
+function Readout({s,p}:{s:Info;p:Pilot}){
+  return <>
+    <header><Identity/>
+      <div className="resources">
+        <div title="原矿"><Icon name="ore"/>{s.ore}</div><div title="钢材"><Icon name="steel"/>{s.steel}</div><div title="古代图纸"><Icon name="plan"/>{s.plans}</div>
+        <button title="设置与航行手册" aria-label="设置与航行手册" onClick={()=>p.command('pause')}><Icon name="settings"/></button>
+      </div>
+    </header>
+    {s.mode!=='build'&&<section className="objective">
+      <div className="objective-title"><i className="diamond"/>{s.mode==='hold'?'动力舱检修':s.docked?`航程 ${['Ⅰ','Ⅱ','Ⅲ','Ⅳ','Ⅴ','Ⅵ'][s.quest]} · ${chapters[s.quest]}`:s.place}</div>
+      {s.mode==='hold'?<div className="faults">
+        <strong>故障程度 · 越低越好</strong>
+        {stations.map((station,i)=><div key={station.name} aria-current={s.station===i} className={s.faultLevels[i]>=75?'bad':''}>
+          {station.name}<span>{s.faultLevels[i]}%</span>
+          {s.station===i&&<i className="work" ref={repairBar}/>}
+        </div>)}
+      </div>:<p>{s.docked?s.objective:s.action==='返回母舰'?'携战利品返回破晓号':'靠近宝箱，搜刮战利品'}</p>}
+    </section>}
+    {s.docked&&!s.flying&&s.engaged&&s.enemy&&s.mode!=='build'&&s.mode!=='hold'&&<div className="foe"><b>{s.enemy}</b> <span>{s.enemyDist} m</span>
+      <div><i style={{width:`${s.enemyHp}%`}}/></div><small>{s.boardReady?'防线已破 · 可接舷':s.weak?`防线已破 · 靠近至 ${s.boardRange} 米`:s.inRange?'已进入射程':'超出主炮射程'}</small>
+    </div>}
+  </>
+}
+
+function Status({s,p}:{s:Info;p:Pilot}){
+  return <div className="vitals">
+    <div className="ship-name"><strong>破晓号</strong><span><Icon name={s.weather==='晴空'?'sun':'wind'}/>{s.weather}</span></div>
+    {([['hull','甲壳',s.hp],['heart','体力',s.stamina],['bolt','动力',s.energy]] as const).map(([icon,label,val])=>
+      <div className={`meter ${icon}`} key={icon} title={`${label} ${val}%`}><Icon name={icon}/><span><i style={{transform:`scaleX(${val/100})`}}/></span><b>{val}</b></div>)}
+    <div className="speed"><Icon name="wind"/><strong ref={speedReadout}/> m/s <span>{s.weight} t</span>
+      <button title="降低步速" onClick={()=>p.speed(-1)}>−</button><div className="gears" aria-label={`${s.gear} 档`}>{[1,2,3].map(n=><i key={n} className={s.gear>=n?'on':''}/>)}</div><button title="提高步速" onClick={()=>p.speed(1)}>+</button>
+    </div>
+  </div>
+}
+
+function Builder({s,p}:{s:Info;p:Pilot}){
+  const cfg=catalogue[s.slot??s.part]
+  const possible=s.ore>=cfg.ore&&s.steel>=cfg.steel&&s.plans>=cfg.plans
+  return <section className="blueprints panel">
+    <div className="section-title"><h2>要塞蓝图</h2><button aria-label="退出建造" onClick={()=>p.command('build')}><Icon name="close"/></button></div>
+    <div className="catalogue">{parts.map(key=><button key={key} aria-label={catalogue[key].name} aria-pressed={s.part===key} onClick={()=>p.module(key)}>
+      <Icon name={key}/><span>{catalogue[key].name}</span><span className="short">{tileNames[key]}</span>
+    </button>)}</div>
+    <div className="cost"><b>{s.slot?`已建 · ${cfg.name}`:cfg.name}</b><span><Icon name="ore"/>{cfg.ore}</span><span><Icon name="steel"/>{cfg.steel}</span>{cfg.plans>0&&<span><Icon name="plan"/>{cfg.plans}</span>}<small>{cfg.mass} t</small></div>
+    <p>{cfg.effect}</p>
+    <button className="primary" disabled={s.selected<0||!s.slot&&!possible} onClick={()=>p.command(s.slot?'remove':'act')}>{s.selected<0?'点选背甲锚点':s.slot?`拆除 ${cfg.name}`:!possible?'材料或图纸不足':`建造于 ${s.selected+1} 号锚点`}</button>
+  </section>
+}
+
+function Joystick({p}:{p:Pilot}){
+  function send(e:PointerEvent<HTMLDivElement>){
+    const el=e.currentTarget
+    if(e.type==='pointerdown')el.setPointerCapture(e.pointerId)
+    if(!el.hasPointerCapture(e.pointerId))return
+    const box=el.getBoundingClientRect(),dx=e.clientX-box.x-box.width/2,dz=e.clientY-box.y-box.height/2
+    const scale=Math.max(Math.hypot(dx,dz),box.width*.33)
+    el.style.setProperty('--x',`${dx/scale*31}%`);el.style.setProperty('--y',`${dz/scale*31}%`)
+    p.stick(dx/scale,dz/scale)
+  }
+  return <div className="stick" onPointerDown={send} onPointerMove={send} onLostPointerCapture={e=>{e.currentTarget.style.cssText='';p.stick(0,0)}}><i/></div>
+}
+
+function Commands({s,p}:{s:Info;p:Pilot}){
+  const {mode}=s,walk=mode==='walk',gun=mode==='gun',hold=mode==='hold'
+  let hint=s.tip
+  if(hold&&s.station>=0&&!s.transition)hint='按住下方扳手或 E 键检修'
+  if(!hold&&s.docked&&!s.flying&&s.engaged&&s.weak&&!s.transition){
+    hint=s.boardReady?'选择「接舷夺宝」登舰':s.canZip?'滑索通往岛屿 · 靠近敌舰后接舷':'靠近敌舰后使用接舷索道'
+  }
+  const button=(action:Command,icon:string,label:string,key:string,accent=false,extra='')=>{
+    const interact=action==='act'
+    return <button key={action} className={`command ${accent?'accent ':''}${extra}`} title={`${label} [${key}]`} aria-label={label}
+      onPointerDown={interact?e=>{e.currentTarget.setPointerCapture(e.pointerId);p.interact(true)}:undefined}
+      onLostPointerCapture={interact?()=>p.interact(false):undefined}
+      onKeyDown={interact?e=>{if((e.key===' '||e.key==='Enter')&&!e.repeat){e.stopPropagation();p.interact(true)}}:undefined}
+      onKeyUp={interact?e=>{if(e.key===' '||e.key==='Enter')p.interact(false)}:undefined}
+      onClick={!interact?()=>p.command(action):undefined}>
+      <div className="face"><Icon name={icon}/><kbd>{key}</kbd></div>{gun&&interact?<span ref={gunLabel}/>:<span>{label}</span>}
+    </button>
+  }
+  return <>
+    {!s.flying&&<Joystick p={p}/>}
+    {gun&&<div className="scope" aria-hidden="true"><i/><b/></div>}
+    {!s.flying&&<nav className="actions" aria-label="舰长指令">
+      {s.docked&&button('deck',walk?'helm':'deck',walk?'宏观掌舵':'甲板漫游','Tab')}
+      {s.docked&&!gun&&button('build','build','要塞建造','B')}
+      {gun&&button('aim','gun',aims[s.aim],'T')}
+      {button('act',gun?'cannon':hold?'tool':s.action==='进入动力舱'?'heart':s.action==='返回母舰'?'back':'hook',s.action,'E',true)}
+      {s.docked&&button('gun',gun?'back':'gun',gun?'退出炮位':'操控主炮','F')}
+      {!hold&&(!gun||s.boardReady)&&s.action!=='返回母舰'&&button('zip','zip',s.zipName,'Q',false,s.canZip?'ready':'')}
+      {walk&&<button className="jump" title="跳跃" onClick={p.jump}><Icon name="jump"/></button>}
+    </nav>}
+    <div className="hint">{hint||<><kbd>W</kbd><kbd>S</kbd> 步速 <i/><kbd>A</kbd><kbd>D</kbd> 转向 <i/> 拖动环视</>}</div>
+  </>
+}
+
+function Help({s,p}:{s:Info;p:Pilot}){
+  const ref=useRef<HTMLDialogElement>(null),tier=useHud(u=>u.tier),backend=useHud(u=>u.backend)
+  const muted=useHud(u=>u.muted),toggleSound=useHud(u=>u.toggleSound)
+  const close=()=>p.command(s.ended?'respawn':'continue')
+  useEffect(()=>{const d=ref.current!;d.showModal();return()=>d.close()},[])
+  return <dialog ref={ref} className="panel guide" onCancel={e=>{e.preventDefault();close()}}>
+    <div className="section-title"><h2>{s.ended?'巨兽失去动力':s.victory?'航路已打通':'航行手册'}</h2>{!s.ended&&<button aria-label="关闭" onClick={close}><Icon name="close"/></button>}</div>
+    {s.ended?<p>救援队将把巨兽拖回曙光群岛，已收集的材料和蓝图会保留。</p>:s.victory?<p>两座掠夺者要塞均已攻破，古代图纸已入库。你可以继续探索浮空群岛。</p>:<>
+      <h3>航行与采集</h3><p>W / S 加减档，A / D 转向，空格停船。单击画面锁定鼠标环视，Esc 释放，滚轮缩放，R 复位。触屏用左侧摇杆，拖动环视，双指缩放。靠近岛屿按 E 采矿，145 米内按 Q 登岛。</p>
+      <h3>建造与维护</h3><p>B 选择模块，再点甲板锚点建造。Tab 切换甲板与掌舵视角。WASD 行走，Shift 奔跑，空格跳跃。在中央舱门按 E 进舱，靠近设备长按 E 检修。进舱后战斗仍在继续，留意来袭警报。</p>
+      <h3>猎杀与接舷</h3><p>F 操炮，T 切换舰体、主炮与关节，点击或按 E 发射。多门重炮依次齐射，防空机枪自动拦截。击伤关节、摧毁主炮或将舰体打到 55% 以下后，在 165 米内按 Q 接舷夺宝。</p>
+      <div className="spec">{backend}　·　{tier&&tiers[tier]}画质　·　单机航程</div>
+      <button className="subtle" aria-pressed={!muted} onClick={toggleSound}>游戏声音：{muted?'已关闭':'已开启'}（M）</button>
+      <button className="subtle" onClick={()=>{location.hash=location.hash==='#eco'?'':'eco';location.reload()}}>{location.hash==='#eco'?'恢复自适应画质':'切换流畅画质'}（重新开始）</button>
+    </>}
+    <button className="primary" onClick={close}>{s.ended?'返回出发港':'继续航行'}</button>
+  </dialog>
+}
+
+function Interface(){
+  const {stats:s,pilot:p,status,failure}=useHud()
+  if(!s||!p||failure)return <div className="boot"><Identity/><div className="boottext" role="status">{status}</div>
+    {failure?<button className="primary" onClick={()=>{location.hash='webgl2';location.reload()}}>以 WebGL 2 重新启动</button>:<div className="loading"/>}</div>
+  if(s.study)return s.cleanFrame?null:<section className="study"><header><Identity/><span>星陨遗迹</span></header>
+    <nav>{['遗迹全景','古铜星仪','古树根系','石柱凿痕'].map((name,i)=><button key={name} aria-pressed={s.shot===i} onClick={()=>p.inspect(i)}>{name}</button>)}
+      <button title="H 隐藏，点画面恢复" onClick={()=>p.inspect(-2)}>隐藏界面</button><button onClick={()=>p.inspect(-1)}>登岛探索</button></nav></section>
+  return <div className={`overlay ${s.mode} ${s.transition?'transition':''}`}>
+    <Readout s={s} p={p}/>
+    {s.mode==='build'?<Builder s={s} p={p}/>:<>{s.mode!=='hold'&&<Status s={s} p={p}/>}<Commands s={s} p={p}/></>}
+    {s.toast&&<div className="toast" role="status"><i className="diamond"/>{s.toast}</div>}
+    {s.transition&&<div className="crossing" role="status">{s.mode==='hold'?'正在返回甲板':'正在进入动力舱'}<div className="loading"/></div>}
+    {(s.paused||s.ended||s.victory)&&<Help s={s} p={p}/>}
+  </div>
+}
+function Game(){
+  const canvas=useRef<HTMLCanvasElement>(null)
+  const mode=useHud(s=>s.stats?.mode)
+  const study=useHud(s=>s.stats?.study)
+  useEffect(()=>{
+    let dispose:(()=>void)|undefined
+    import('./engine').then(m=>m.boot(canvas.current!)).then(fn=>{dispose=fn}).catch(error=>{
+      console.error(error);hud({failure:true,status:'无法启动航程，请检查图形加速与资源连接'})
+    })
+    return()=>dispose?.()
+  },[])
+  return <main><canvas id="sea" ref={canvas} aria-label="云海巨兽三维航行场景"/>
+    <div className="shade" hidden={study}/><canvas id="plot" aria-hidden="true"/>
+    <div className="chart-case" hidden={!mode||mode==='build'||mode==='hold'||study}><canvas id="chart" aria-label="航海雷达"/><i/></div>
+    <Interface/>
+  </main>
+}
+createRoot(document.getElementById('root')!).render(<Game/>)

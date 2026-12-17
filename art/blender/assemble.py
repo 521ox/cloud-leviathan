@@ -1,0 +1,73 @@
+"""Restore the baked projection targets to playable pivots and bind-space coordinates."""
+from collections import defaultdict
+
+import bpy
+import numpy as np
+from mathutils import Vector as V
+from workshop import blender, game
+
+
+def pivots(w):
+    nodes={}
+    def empty(name, pos, parent=None):
+        obj=bpy.data.objects.new(name,None)
+        bpy.context.collection.objects.link(obj)
+        obj.parent=parent;obj.location=pos
+        nodes[name]=obj
+    for p in w.pivots:
+        if p.parent:empty(p.name,p.pos-p.parent.pos,nodes[p.parent.name])
+        else:empty(p.name,p.pos)
+    if w.domain=='leviathan':
+        # The stationary castle and access hatch must not inherit the stride rig.
+        for row,z in enumerate((-12,-8,-4,4,8,12)):
+            for col,x in enumerate((-8,-4,4,8)):
+                empty(f'socket_deck_{4*row+col+1:02d}',blender((x,0,z)))
+        empty('hatch_interior_entry',V((0,0,0)))
+    return nodes
+
+
+def split_receiver(w,obj,nodes):
+    mesh=obj.data
+    ids=np.empty(len(mesh.vertices),dtype=np.int32)
+    mesh.attributes['Part'].data.foreach_get('value',ids)
+    vertices=np.empty(len(mesh.vertices)*3,dtype=np.float32)
+    mesh.vertices.foreach_get('co',vertices)
+    vertices=vertices.reshape(-1,3)
+    uv=np.empty(len(mesh.loops)*2,dtype=np.float32)
+    mesh.uv_layers.active.data.foreach_get('uv',uv)
+    uv=uv.reshape(-1,2)
+    sections=defaultdict(list)
+    for face in mesh.polygons:
+        sections[w.parts[ids[face.vertices[0]]].parent].append(face.index)
+    mat=obj.active_material
+    for pivot,faces in sections.items():
+        target=bpy.data.meshes.new(pivot.name+' · '+mat.name)
+        remap={};triangles=[];loops=[];smooth=[]
+        for i in faces:
+            face=mesh.polygons[i]
+            triangles.append(tuple(remap.setdefault(k,len(remap)) for k in face.vertices))
+            loops.extend(face.loop_indices)
+            smooth.append(face.use_smooth)
+        order=np.fromiter(remap.keys(),dtype=np.int32)
+        points=vertices[order]-np.asarray(pivot.offset+pivot.pos)
+        target.from_pydata(points.tolist(),[],triangles)
+        target.polygons.foreach_set('use_smooth',np.array(smooth,dtype=bool))
+        target.materials.append(mat)
+        target.uv_layers.new(name='UVMap').data.foreach_set('uv',uv[loops].ravel())
+        colors=np.asarray([(*p.tint[:3],1) for p in w.parts],dtype=np.float32)
+        color=target.color_attributes.new(name='Col',type='FLOAT_COLOR',domain='POINT')
+        color.data.foreach_set('color',colors[ids[order]].ravel())
+        target.update()
+        child=bpy.data.objects.new('Surface · '+target.name,target)
+        bpy.context.collection.objects.link(child)
+        child.parent=nodes[pivot.name]
+        if w.domain=='leviathan':
+            groups={}
+            for i,index in enumerate(ids[order]):
+                bone=w.parts[index].bone
+                weights=bone(*game(points[i])) if callable(bone) else {bone:1.0}
+                for name,weight in weights.items():
+                    if weight<=0:continue
+                    if name not in groups:groups[name]=child.vertex_groups.new(name=name)
+                    groups[name].add([i],float(weight),'REPLACE')
+        yield child

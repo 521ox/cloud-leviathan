@@ -1,0 +1,31 @@
+# Cloud Leviathan art pipeline
+
+Blender owns all five model libraries: the creature and its animation rig (`leviathan`), the deck, captain and machinery (`fortress`), the engine chamber (`core`), the three reusable island sizes (`islands`) and the Starfall landmark (`starfall`). Models are authored in metres. See [the workshop contract](blender/authoring.md) for geometry and pivot conventions.
+
+## Rebuild from source
+
+Run from the project root with Python 3, Node.js 24, `npm ci` and Blender 4.5 LTS. Set `BLENDER_BIN` to the Blender executable if it is not on `PATH`.
+
+```sh
+npm run assets
+npm test
+npm run build
+npm run preview
+```
+
+- `npm run assets -- --device CPU` uses CPU Cycles instead of OptiX. Each domain builds in a separate background Blender process with factory settings and a nonzero Python error exit code.
+- `npm run assets -- --domain fortress` builds an individual library. Repeat `--domain` to select several. `npm run assets:compress` accepts the same domain selection and skips Blender, reusing raw meshes and bakes.
+- `art/blender/` owns geometry, modifiers, rig and procedural materials. `art/bakes/<domain>/` contains the editable high-poly scene, UV-mapped delivery mesh and five PNG maps per atlas. Rebuilding overwrites those outputs. Edit Python rather than generated files to make changes reproducible.
+- Prefabs are separated spatially during projection. After the Cycles pass, the assembly step restores bind positions, actor pivots and socket coordinates. The creature rig and its four NLA tracks are applied to the delivery meshes, not the high-poly sculpt.
+- `fortress-rig.blend` contains the captain's bound delivery meshes and five NLA actions. The in-place Walk and Run clips use nominal speeds of 2.8 and 5.7 m/s; the mixer advances them by the actual distance travelled in deck space. The hold's `bulkhead` surface has its own 4096-pixel atlas, separate from the machinery.
+- `art/pipeline/` processes existing meshes and maps. Albedo is sRGB, tangent normals are +Y, and linear occlusion, roughness and metallic are packed into R, G and B. The Starfall foliage reuses a projected leaf master with per-vertex tint. The raw GLBs are intermediates; the runtime consumes `public/models/<domain>-lod{0,1,2}.glb` with Meshopt and KTX2.
+
+## Inspect in the game
+
+Open the local preview for the normal sailing camera. **Tab** goes to the deck, **B** opens construction, **E** operates nearby equipment or the hatch, **F** sights the guns and **Q** takes the captain to Starfall from a new voyage.
+
+Click the play surface for pointer lock, **Esc** to release. On foot, use **WASD**, **Shift** to run and **Space** to jump. **F3** or `/?perf=1` enables the diagnostic overlay. It reports wall-clock frame rate and the most recent whole-frame draw calls and triangles, including shadows and post-processing passes.
+
+The first pointer or keyboard gesture unlocks the Web Audio mix. **M** toggles sound. To check a salvo, build another cannon, press **F** to aim and **E** to fire. Each cannon has an independent muzzle, recoil and projectile. Flak requires a blueprint, obtainable on Starfall. Combat continues at 10 Hz in the chamber without drawing the exterior or stepping its Rapier world.
+
+Append `/?study=starfall` to the preview origin for the landmark cameras. This uses the gameplay island, loader and renderer. Use **1–4** to change cameras, drag to orbit, scroll or pinch to zoom, **R** to reset and **H** to hide the interface. **Esc** enters exploration.
