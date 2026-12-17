@@ -5,7 +5,7 @@ import { extraction, sentry } from './data/raid'
 import { building, catalogue, stations } from './data/modules'
 import type { GameView } from './sim/view'
 
-const tau=2*Math.PI, deg=180/Math.PI, ivory='#f6efd8', gold='#f7cf83', teal='#75e4db', red='#ff7359'
+const tau=2*Math.PI, deg=180/Math.PI, ivory='#fff6e3', gold='#f1d6a4', teal='#a5dcd9', red='#ff927a'
 const azimuth=(a:number)=>(a+3600)%360
 const rose=['北','东北','东','东南','南','西南','西','西北']
 const bearing=(delta:Vector3)=>Math.atan2(delta.x,-delta.z)
@@ -43,6 +43,14 @@ export class Plotter {
     if((cue.kind==='intercept'||(cue.kind==='impact'&&cue.target===homeId))&&!this.game.physics.shots.some(p=>p.owner!==homeId))this.incoming=-1
   }
 
+  private plate(x:number,y:number,width:number,height:number,warning=false){
+    const c=this.ctx,r=x+width,b=y+height
+    c.save();c.shadowBlur=0;c.shadowOffsetY=0
+    c.beginPath();c.moveTo(x+5,y);c.lineTo(r-5,y);c.lineTo(r,y+5);c.lineTo(r,b-5)
+    c.lineTo(r-5,b);c.lineTo(x+5,b);c.lineTo(x,b-5);c.lineTo(x,y+5);c.closePath()
+    c.fillStyle=warning?'#34191ad9':'#061926cd';c.fill()
+    c.strokeStyle=warning?red:'#e7c991ad';c.lineWidth=1;c.stroke();c.restore()
+  }
   private battle(t:number){
     const g=this.game,c=this.ctx,w=this.width,h=this.height
     c.save();c.translate(w/2,h/2)
@@ -66,16 +74,22 @@ export class Plotter {
       const label=g.inHold?`炮弹来袭  ·  甲壳 ${Math.ceil(g.run.home.hull)}%`:'炮弹来袭'
       c.font='700 14px system-ui,sans-serif';c.textAlign='center'
       const span=c.measureText(label).width+30,y=-Math.min(h*.25,Math.max(72,h/2-218))
-      c.fillStyle='#361510ed';c.fillRect(-span/2,y-18,span,29)
-      c.fillStyle=red;c.fillRect(-span/2,y-18,span,2);c.fillText(label,0,y+2)
+      this.plate(-span/2,y-18,span,29,true)
+      c.fillStyle='#ffc5b4';c.fillText(label,0,y+2)
     }
     c.restore()
   }
   private compass(heading:number){
     const c=this.ctx,w=this.width,small=w<800
-    const length=Math.min(420,small?w*.6:w*.32),y=(w<760&&this.height>520)?75:32
+    const compact=this.height<=520&&w>this.height
+    const length=compact?Math.min(230,w*.23):Math.min(420,small?w*.6:w*.32)
+    const y=compact?24:w<=760?75:w<980?68:32
     const course=azimuth(heading*deg)
-    c.save();c.translate(w/2,y);c.lineWidth=1
+    c.save();c.translate(compact?Math.min(w/2,w-240-length/2):w/2,y);c.lineWidth=1
+    const shade=c.createLinearGradient(-length*.58,0,length*.58,0)
+    shade.addColorStop(0,'transparent');shade.addColorStop(.24,'#07192799')
+    shade.addColorStop(.76,'#07192799');shade.addColorStop(1,'transparent')
+    c.fillStyle=shade;c.fillRect(-length*.58,-14,length*1.16,35)
     c.shadowColor='#05121e';c.shadowBlur=3;c.shadowOffsetY=1
     c.textAlign='center';c.font=`bold ${small?11:13}px Georgia,serif`
     for(let i=Math.ceil(course-61);i<course+62;i++){
@@ -84,7 +98,7 @@ export class Plotter {
       c.globalAlpha=Math.min(1,1.8-Math.abs(i-course)/36)
       c.fillStyle=major?gold:ivory
       if(major)c.fillText(rose[azimuth(i)/45],x,3)
-      else if(i%15===0&&!small)c.fillText(String(azimuth(i)),x,3)
+      else if(i%15===0&&!small&&!compact)c.fillText(String(azimuth(i)),x,3)
       c.fillRect(Math.round(x),8,1,i%15===0?9:4)
     }
     c.globalAlpha=1;c.fillStyle=gold
@@ -99,7 +113,7 @@ export class Plotter {
       c.fillText('◆',x,24)
       const arrow=offset< -3?'◀':offset>3?'▶':'↑'
       const label=`${arrow} ${Math.round(azimuth(Math.atan2(dx,-dz)*deg))%360}° · ${Math.round(Math.hypot(dx,dz))} m`
-      c.fillStyle='#061620df';c.fillRect(-62,26,124,21);c.fillStyle=teal;c.fillText(label,0,41)
+      this.plate(-62,26,124,21);c.fillStyle=teal;c.fillText(label,0,41)
     }
     c.restore()
   }
@@ -108,7 +122,7 @@ export class Plotter {
     c.clearRect(0,0,180,180);c.save();c.translate(90,90)
     c.beginPath();c.arc(0,0,86,0,tau);c.clip()
     const grad=c.createRadialGradient(4,-10,8,0,0,95)
-    grad.addColorStop(0,'#17424ad9');grad.addColorStop(1,'#041520ef');c.fillStyle=grad;c.fillRect(-90,-90,180,180)
+    grad.addColorStop(0,'#203d4ad9');grad.addColorStop(1,'#041520ef');c.fillStyle=grad;c.fillRect(-90,-90,180,180)
     for(let i=0;i<72;i++){
       c.fillStyle=i%9===0?gold:'#d0b77e99';c.fillRect(-.7,-85,1.4,i%9===0?7:3)
       c.rotate(tau/72)
@@ -149,14 +163,15 @@ export class Plotter {
     const {x,y,front}=this.project(p),c=this.ctx
     if(!front||x<15||x>this.width-15||y<55||y>this.height-70)return
     c.save();c.translate(x,y);c.globalAlpha=level
-    c.strokeStyle=c.fillStyle=colour;c.lineWidth=1.5;c.shadowBlur=5;c.shadowColor='#040a10'
-    c.beginPath();c.moveTo(0,9);c.lineTo(-8,0);c.lineTo(0,-10);c.lineTo(8,0);c.closePath();c.stroke()
-    c.beginPath();c.arc(0,0,2.7,0,tau);c.fill();c.fillRect(-.6,10,1,16)
+    c.strokeStyle=colour;c.lineWidth=1.2;c.shadowBlur=4;c.shadowColor='#040a10'
+    c.beginPath();c.moveTo(0,9);c.lineTo(-7,0);c.lineTo(0,-9);c.lineTo(7,0);c.closePath()
+    c.fillStyle='#071927ba';c.fill();c.stroke()
+    c.fillStyle=colour;c.beginPath();c.arc(0,0,2,0,tau);c.fill();c.fillRect(-.5,10,1,13)
     if(label){
-      c.textAlign='center';c.font=`600 ${this.width<710?11:13}px system-ui, sans-serif`
-      const width=c.measureText(label).width+18
+      c.textAlign='center';c.font=`500 ${this.width<710?12:13}px system-ui, sans-serif`
+      const width=c.measureText(label).width+22
       if(x>width*.5&&x<this.width-width*.5){
-        c.fillStyle='#071723bc';c.fillRect(-width*.5,-39,width,22)
+        this.plate(-width*.5,-40,width,24)
         c.fillStyle=ivory;c.fillText(label,0,-23)
       }
     }
@@ -172,25 +187,24 @@ export class Plotter {
     c.save();c.translate(left?12:this.width-12,this.height*.51)
     c.font='600 13px system-ui,sans-serif';c.textAlign=left?'left':'right'
     const label=left?'‹  '+name:name+'  ›',width=c.measureText(label).width+18
-    c.fillStyle='#071923df';c.fillRect(left?0:-width,-16,width,26)
+    this.plate(left?0:-width,-16,width,26)
     c.fillStyle=tint;c.fillText(label,left?9:-9,2);c.restore()
   }
   private beacon(point:Vector3,label:string){
     const c=this.ctx,{x,y,front}=this.project(point.clone())
-    c.save();c.font='bold 13px system-ui,sans-serif';c.textAlign='center'
+    c.save();c.font='600 13px system-ui,sans-serif';c.textAlign='center'
     const half=c.measureText(label).width/2+14
     const left=point.applyMatrix4(this.cam.matrixWorldInverse).x<0
     const edge=!front||x<half+8||x>this.width-half-8
     const px=edge?(left?half+8:this.width-half-8):x
-    const py=edge?this.height*.49:Math.max(90,Math.min(this.height*.64,y-34))
+    const cap=this.game.mode==='walk'?this.height*.5-30:this.height*.64
+    const py=edge?this.height*.49:Math.max(90,Math.min(cap,y-34))
     c.translate(px,py);c.shadowColor='#03121d';c.shadowBlur=6
-    c.fillStyle='#082634ee';c.fillRect(-half,-14,half*2,28)
-    c.strokeStyle=teal;c.lineWidth=1.5;c.strokeRect(-half,-14,half*2,28)
+    this.plate(-half,-14,half*2,28)
     c.fillStyle=ivory;c.fillText(label,0,5)
-    c.fillStyle=teal;c.beginPath()
-    if(edge){c.scale(left?-1:1,1);c.moveTo(half,-6);c.lineTo(half+7,0);c.lineTo(half,6)}
-    else{c.moveTo(-6,14);c.lineTo(0,22);c.lineTo(6,14)}
-    c.fill();c.restore()
+    if(edge){c.scale(left?-1:1,1);c.translate(half,0)}else c.translate(0,17)
+    c.rotate(Math.PI/4);c.strokeStyle=gold;c.fillStyle='#0b1c24'
+    c.fillRect(-4,-4,8,8);c.strokeRect(-4,-4,8,8);c.fillStyle=gold;c.fillRect(-1.5,-1.5,3,3);c.restore()
   }
   private serviceMarkers(){
     const g=this.game,upper=g.physics.foot.y>2

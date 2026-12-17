@@ -19,7 +19,7 @@ const tileNames={turbine:'涡轮',boiler:'锅炉',forge:'炼钢',hook:'钩索',w
 
 function Readout({s,p}:{s:Info;p:Pilot}){
   return <>
-    <header><Identity/>
+    <header>
       <div className="resources">
         <div title="原矿"><Icon name="ore"/>{s.ore}</div><div title="钢材"><Icon name="steel"/>{s.steel}</div><div title="古代图纸"><Icon name="plan"/>{s.plans}</div>
         <SoundButton/>
