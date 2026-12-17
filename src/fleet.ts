@@ -142,6 +142,25 @@ export class ShipView {
 
   private part(name:string){return this.fortress.getObjectByName(name)!.clone()}
 
+  // Distant ships use these same four color programs without CSM reception.
+  // Borrow one leaf per vertex path; the title camera can cull the entire enemy.
+  distantPrograms(){
+    const samples=new T.Group(),seen=new Set<string>()
+    this.root.traverse(o=>{
+      if(!(o instanceof T.Mesh)||!(o.material instanceof T.MeshStandardMaterial||o.material instanceof T.MeshStandardNodeMaterial))return
+      const path=o.material instanceof T.MeshStandardNodeMaterial
+        ?o.material.positionNode===banners?'banner':'pennant'
+        :o instanceof T.SkinnedMesh?'skin':'rigid'
+      if(seen.has(path))return
+      seen.add(path)
+      const sample=o.clone(false)
+      sample.userData=o.userData
+      sample.castShadow=sample.receiveShadow=sample.frustumCulled=false
+      samples.add(sample)
+    })
+    return samples
+  }
+
   rebind(creature:GLTF, fortress:GLTF, tier:Tier):void {
     const shadows=tier==='high'||(!this.enemy&&tier==='medium')
     this.puffs=tier==='high'?13:tier==='medium'?9:5
@@ -223,7 +242,7 @@ export class ShipView {
     this.finish(this.fittings,this.kitPaint)
   }
 
-  update(voyage:GameView,delta:number):void {
+  update(voyage:GameView,delta:number,environmentTime:number):void {
     const s=this.ship, t=voyage.run.clock, speed=abs(s.speed), dt=voyage.stopped?0:delta
     if(s.looted){this.root.visible=false;return}
     this.root.matrix.copy(s.matrix); this.root.matrixWorldNeedsUpdate=true
@@ -251,7 +270,7 @@ export class ShipView {
     const turn=angleDelta(s.heading-this.heading); this.heading=s.heading
     this.wheel.rotation.z-=turn*3.6
     for(const rotor of this.rotors)rotor.rotation.z+=dt*(2.85+speed*.26+.4*sin(t))
-    this.weather.set(t,speed)
+    this.weather.set(environmentTime,speed)
     const target=this.enemy?voyage.run.home:voyage.target
     const aim=shot<.75?s.aimAt:this.enemy?voyage.run.home.pos:target&&voyage.aimPoint(target)
     let intercept:T.Vector3Like|undefined
@@ -280,7 +299,7 @@ export class ShipView {
         1.15+u*4,.28+.25*u,.26+.29*u,.25+.35*u,.52*(1-u)**2)
     }
     this.smoke.end()
-    this.wisps?.update(voyage,dt)
+    this.wisps?.update(voyage,dt,environmentTime)
     this.root.updateMatrixWorld()
   }
 

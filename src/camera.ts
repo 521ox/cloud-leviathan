@@ -42,9 +42,8 @@ export class CameraRig {
   private zoom=1
   private orbitX=0
   private orbitY=0
-  private previewTime=0
   private reveal=0
-  private readonly motion=matchMedia('(prefers-reduced-motion: reduce)')
+  readonly motion=matchMedia('(prefers-reduced-motion: reduce)')
   yaw=0
 
   constructor(private readonly g:GameView,private readonly camera:PerspectiveCamera){}
@@ -101,7 +100,7 @@ export class CameraRig {
     else if(this.distance>105)this.close=false
     return this.close
   }
-  view(dt:number,w:number,h:number,preview=false){
+  view(dt:number,w:number,h:number,preview:boolean,previewTime:number){
     const g=this.g,cam=this.camera,aspect=w/h,p=g.physics.worldFoot,t=g.run.clock
     const blend=this.motion.matches?1:1-Math.exp(-32*dt)
     this.heading+=(this.targetHeading-this.heading)*blend
@@ -152,9 +151,9 @@ export class CameraRig {
       look.y+=eye.distanceTo(look)*(.011*kick-.0035*hit)
       fov=(aspect<1?42:28)+1.25*kick-.55*hit;near=.12
     }else if(g.mode==='sail'){
-      if(preview){this.reveal=1;if(!this.motion.matches)this.previewTime+=dt}
+      if(preview)this.reveal=1
       else this.reveal=this.motion.matches?0:Math.max(0,this.reveal-dt*.74)
-      const mix=this.reveal*this.reveal*(3-2*this.reveal),phase=this.previewTime*.065
+      const mix=this.reveal*this.reveal*(3-2*this.reveal),phase=previewTime*.065
       const wide=aspect>=1.15
       const angle=this.orbit-g.run.home.heading+(aspect<1?.37:0)+mix*(.51+.46*Math.sin(phase))
       const distance=this.distance*(aspect<1?Math.min(2.15,.76/aspect):1)*(1+mix*(wide?Math.max(-.12,1.68/aspect-1):.04))

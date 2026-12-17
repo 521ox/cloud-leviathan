@@ -86,6 +86,11 @@ export class Voyage {
     const bonus=Math.max(0,Math.min(clock,used.overdrive+skills.overdrive.duration)-Math.max(home.firedAt,used.overdrive))
     return Math.max(0,home.mainGun.reload-(clock-home.firedAt)-bonus)
   }
+  get reloadSeconds(){
+    const work=this.reload
+    // Each remaining boosted second saves one second, up to half the work.
+    return work-Math.min(work/2,this.run.remaining('overdrive'))
+  }
   get nearHatch(){return (this.aboard||!!this.raid&&!this.inHold)&&this.physics.foot.length()<3.35}
   get zipTarget():Vessel|Island|undefined {
     const foe=this.target
@@ -110,7 +115,10 @@ export class Voyage {
     if(this.raid)return raidAction(this,this.raid)
     if(this.inHold) return this.station>=0?stations[this.station].verb:this.physics.foot.z>8?'返回甲板':'靠近检修站'
     if(!this.aboard)return this.recovered?'返回母舰':'搜寻图纸'
-    if(this.mode==='gun')return this.reload>0?`装填 ${(Math.ceil(this.reload*10)/10).toFixed(1)}s`:'开炮'
+    if(this.mode==='gun'){
+      const seconds=this.reloadSeconds
+      return seconds>0?`装填 ${(Math.ceil(seconds*10)/10).toFixed(1)}s`:'开炮'
+    }
     if(this.mode==='build')return '确认建造'
     if(this.mode==='walk'){
       if(this.nearHatch)return '进入动力舱'
