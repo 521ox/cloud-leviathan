@@ -15,7 +15,7 @@ function footprint(surface:PlaneGeometry,castle:boolean){
     const shoe=Math.hypot(x-corner,Math.abs(z)-corner)-(castle?.88:.37)
     const step=castle?Math.max(x-1.27,Math.abs(z+2.89)-.275):Infinity
     const d=Math.max(0,Math.min(base,shoe,step))
-    image.data[4*(j*256+i)+3]=Math.round(174*Math.exp(-d*11)+27*Math.exp(-d*6))
+    image.data[4*(j*256+i)+3]=Math.round(143*Math.exp(-d*16)+28*Math.exp(-d*8))
   }
   ctx.putImageData(image,0,0)
   const material=new MeshBasicMaterial({map:new CanvasTexture(canvas),transparent:true,depthWrite:false})
@@ -73,18 +73,20 @@ export class Contact {
           this.m.makeScale(size,1,size).setPosition(slot.x,.022,slot.z).premultiply(ship.matrix)
           batch.setMatrixAt(batch.count++,this.m)
         })
-        this.press(ship.matrix,0,.036,-16,3.2,2.9)
+        this.press(ship.matrix,0,.016,-16,2.52,2.52)
         const {batch,size}=this.castle
         this.m.makeScale(size,1,size).setPosition(0,.022,17).premultiply(ship.matrix)
         batch.setMatrixAt(batch.count++,this.m)
-        this.press(ship.matrix,0,.035,0,4.25,4.2)
+        for(const side of [-1,1]){
+          this.press(ship.matrix,side*1.47,.015,0,.32,3.34)
+          this.press(ship.matrix,0,.015,side*1.47,3.34,.32)
+        }
       }
       if(!g.physics.flying&&!g.ui.study){
         const f=g.world,b=g.physics.foot
-        if(b.y<1){
-          const y=f.space==='deck'?.046:.11
-          this.press(f.matrix,b.x,y,b.z,1.55,1.2)
-          for(const s of [-1,1])this.press(f.matrix,b.x+s*.112,y,b.z-.055,.43,.68)
+        if(b.y<.18){
+          const y=f.space==='deck'?.014:.042
+          for(const s of [-1,1])this.press(f.matrix,b.x+s*.105,y,b.z-.027,.178,.322)
         }
       }
     }

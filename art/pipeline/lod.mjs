@@ -74,16 +74,36 @@ function transferCharts(prim, result) {
   weldPrimitive(prim)
 }
 
-function simplifySolid(prim, lod, starfall, ship) {
+// Bind-space sections where a collapse can cut through a thin open profile.
+// The barrel pivots are at the trunnions; deck and furnace pivots are at floor level.
+function keepProfile(pivot, surface, x, y, z) {
+  if (pivot === 'turret_barrel' || pivot === 'flak_barrel') {
+    return z < -.39 && Math.abs(y) < .54 && (surface === 'study_cast' || z < -1.87)
+  }
+  if (pivot === 'boiler' || pivot === 'forge') {
+    const opening = Math.abs(y - 1.23) < .64 && x < .66 && z > .7
+    const gauge = pivot === 'boiler' && Math.abs(y - 2.23) < .36 && x < .36 && z > 1.16
+    return opening || gauge
+  }
+  if (pivot === 'deck' && z > 13.8 && z < 15.3 && x < 1 && y > 1.8 && y < 3.35) return true
+  return (pivot === 'deck' || pivot === 'watch') && y > 1.8 && surface === 'study_cast'
+}
+
+function simplifySolid(prim, lod, starfall, ship, pivot) {
   const indices = new Uint32Array(prim.getIndices().getArray())
   const positions = prim.getAttribute('POSITION').getArray()
   const uv = (prim.getAttribute('TEXCOORD_1') ?? prim.getAttribute('TEXCOORD_0')).getArray()
   const medium = lod === 1
   const surface = prim.getMaterial().getName()
-  // Mobile uses LOD1 up close. Keep the bent skin, projected plate seams,
-  // cast shoes and narrow trim lanes; reduce repetitive hardware separately.
-  if (surface === 'study_pane' || (medium && ['study_enamel', 'study_trim', 'study_navy', 'study_cast', 'study_lamp'].includes(surface))) return indices
-  const ratio = surface.startsWith('study_') ? (medium ? .43 : .13)
+  // Preserve the bent skins and glazing. Hardware carries the fleet reduction;
+  // keep more of the inlay profile for close mobile views.
+  if (surface === 'study_pane' || (medium && surface === 'study_enamel')) return indices
+  const casing = (pivot === 'boiler' && surface === 'study_brass') || (pivot === 'forge' && surface === 'study_cast')
+  const ratio = medium && casing ? .47
+    : surface === 'study_trim' ? (medium ? .63 : .14)
+    : surface === 'study_enamel' ? .36
+    : surface === 'study_navy' || surface === 'study_lamp' ? (medium ? .4 : .08)
+    : surface.startsWith('study_') ? (medium ? .2 : .045)
     : starfall ? (medium ? .58 : .27) : ship ? (medium ? .23 : .055)
     : surface === 'captain' ? (medium ? .54 : .045) : (medium ? .36 : .075)
   // Anchor each ship part's outermost points, including thin flag tips and gun muzzles.
@@ -103,6 +123,16 @@ function simplifySolid(prim, lod, starfall, ship) {
     for (let i = 0; i < indices.length; i += 3) {
       const a = indices[i], b = indices[i + 1], c = indices[i + 2]
       if (tips[a] || tips[b] || tips[c]) locks[a] = locks[b] = locks[c] = 1
+    }
+    // Protect the four walking-surface corners of each independent plank.
+    // Collapsing them onto its bevel can open a gap down to the keel plate.
+    if (pivot === 'deck' && surface === 'study_oak') {
+      for (let i = 0; i < locks.length; i++) if (Math.abs(positions[3 * i + 1]) < .001) locks[i] = 1
+    }
+    if (medium && surface.startsWith('study_')) {
+      for (let i = 0; i < locks.length; i++) {
+        if (keepProfile(pivot, surface, Math.abs(positions[3 * i]), positions[3 * i + 1], positions[3 * i + 2])) locks[i] = 1
+      }
     }
   }
   // Protect the edges that carry large stretches of baked detail. Locking
@@ -158,7 +188,7 @@ export function reduceGeometry(doc, lod, starfall, ship) {
           return keep.get(id)
         })
       } else {
-        result = simplifySolid(prim, lod, starfall, ship)
+        result = simplifySolid(prim, lod, starfall, ship, mesh.getName().split(' · ')[0])
       }
       if (!starfall) {
         transferCharts(prim, result)

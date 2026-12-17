@@ -2,6 +2,7 @@
 
 from math import cos, sin, pi, tau
 from random import Random
+import numpy as np
 import studies
 
 
@@ -89,6 +90,26 @@ class Foundry:
                            bevel=.018, atlas=self.atlas)
         self.w.cut(body, *turned(x,z,cutter,n,axis))
 
+    def band(self, center, radius, width, lane=0, axis='y', count=32):
+        # Hollow collar: no cap through a muzzle, sight or skylight.
+        x,y,z = center
+        a,b,h = {'x':(y,z,x), 'y':(x,z,y), 'z':(x,y,z)}[axis]
+        r = radius - min(.025,width*.25)
+        rows = [(h-width/2,radius),(h+width/2,radius),(h+width/2,r),(h-width/2,r)]
+        verts,faces = turned(a,b,rows,count,axis)
+        del faces[:2]
+        for i in range(count):
+            j=(i+1)%count
+            faces.append((3*count+i,3*count+j,j,i))
+        self.w.mesh('Chased collar',verts,faces,'bronze' if lane==0 else 'steel',self.root,bevel=0)
+        studies.finish(self.w.parts[-1], 'trim', (lane,center,radius,width,'xyz'.index(axis)))
+
+    def strap(self, center, size, lane=1, angle=0):
+        axes = np.array([(cos(angle),0,-sin(angle)),(0,1,0),(sin(angle),0,cos(angle))])
+        _,cross,run = np.argsort(size)
+        self.w.mesh('Inlay',*slab(center,size,angle),'steel' if lane else 'bronze',self.root,bevel=0)
+        studies.finish(self.w.parts[-1], 'trim', (lane,center,axes[run],axes[cross]/size[cross]))
+
     def pipe(self, path, r, finish='copper', n=8):
         self.w.pipe('Conduit', path, r, finish, self.root, sides=n, bevel=.006, atlas=self.atlas)
 
@@ -164,10 +185,7 @@ def floor(d):
                 if b > end-1.4:
                     b = end
                 tint = rng.choice(oak)
-                if -2.5 < x < 6.5 and b > 6.5 and a < 15.1:
-                    studies.board(d, x, a, b, tint)
-                else:
-                    d.box((x,-.1,(a+b)/2), (.486,.2,b-a-.021), 'wood', tint=tint)
+                studies.board(d, x, a, b, tint)
                 d.drum(x,a+.12,-.018,.006,.042,'bronze',6,bevel=.004)
                 a = b
     for s in (-1,1):
@@ -204,6 +222,8 @@ def bulwarks(d):
             rail(0,.12,-.08,length,.34,.47,'iron')
             rail(0,1.17,-.1,length,.13,.18,'bronze')
             rail(0,1.25,-.1,length,.045,.12,'gold')
+            d.strap(pos(0,1.17,-.195), (length,.107,.018) if end else (.018,.107,length),0)
+            d.strap(pos(0,.14,-.322), (length,.177,.029) if end else (.029,.177,length))
             for a in range(-length//2,length//2,4):
                 x, _, z = pos(a+2,0,-.1)
                 d.turn(x,z,[(-.08,.27),(.34,.27),(.54,.13),(1.26,.13)],'verdigris',8)
@@ -272,13 +292,48 @@ def mast(d,x,z,base,top):
 
 def lantern(d,z,y,r,n):
     d.turn(0,z,[(y-.46,r*.78),(y-.18,r*1.13),(y,r*1.13)],'bronze',n)
-    d.drum(0,z,y,y+1.18,r,'glass',n)
+    # Individual panes reveal a second circle of lamps and louvres.
+    width = 2*r*sin(pi/n)
+    for i,(u,v) in enumerate(circle(n)):
+        a = i*tau/n-pi/2
+        def bay(distance,height,size,key,tint=None):
+            d.box((distance*u,y+height,z-distance*v),size,key,a,0,tint)
+        bay(r*cos(pi/n),.59,(width-.078,1.14,.019),'glass')
+        bay(r*cos(pi/n)+.018,.84,(width,.042,.06),'gold')
+        bay(r*.52,.57,(width*.58,1.15,.075),'wood')
+        bay(r*.59,.56,(width*.34,.67,.055),'ember',(.26,.24,.22))
+        for h in (.35,.55,.75):bay(r*.63,h,(width*.42,.027,.04),'bronze')
+        if i%2==0:
+            bay(r*.78,.71,(.026,.93,.026),'bronze')
+            bay(r*.78,.42,(.10,.24,.10),'ember')
+            for h in (.29,.55):bay(r*.78,h,(.145,.033,.145),'gold')
     for u,v in circle(n,pi/n):
         d.drum(r*u,z+r*v,y,y+1.29,.085,'gold',6)
     d.turn(0,z,[(y+1.14,r*1.18),(y+1.3,r*1.18),(y+1.57,r*.8),
                 (y+2,r*.52),(y+2.56,.18)],'verdigris',n)
     d.drum(0,z,y+1.12,y+1.21,r*1.21,'gold',n)
     d.ring((0,y+1.59,z),r*.78,.052)
+    d.band((0,y-.09,z),r*1.14,.138,1,count=n)
+    d.band((0,y+1.17,z),r*1.221,.078,0,count=n)
+
+
+def side_windows(d,i):
+    a=i*pi/4
+    def bay(offset,r,y,size,key,tint=None):
+        p=(r*cos(a)+offset*sin(a),y,17-r*sin(a)+offset*cos(a))
+        d.box(p,size,key,a-pi/2,0,tint)
+    bay(0,2.61,2.56,(1.82,1.52,.08),'wood')
+    for offset in (-.56,0,.56):
+        bay(offset,2.829,2.56,(.52,1.32,.018),'glass')
+        bay(offset,2.68,2.61,(.35,.87,.032),'ember',(.32,.27,.19))
+        for y in (2.34,2.62,2.9):bay(offset,2.72,y,(.38,.035,.04),'iron')
+        bay(offset,2.865,2.96,(.528,.045,.052),'gold')
+    for offset in (-.84,-.28,.28,.84):
+        bay(offset,2.76,2.56,(.077,1.41,.31),'bronze')
+        bay(offset,2.92,2.56,(.045,1.41,.03),'gold')
+    for y in (1.85,3.27):
+        bay(0,2.765,y,(1.9,.117,.42),'gold')
+        d.strap((2.984*cos(a),y,17-2.984*sin(a)),(1.87,.081,.025),0,a-pi/2)
 
 
 def castle(d):
@@ -290,27 +345,18 @@ def castle(d):
         d.drum(0,17,h,h+.12,r,'gold',8)
     for i,(u,v) in enumerate(circle(8)):
         a = i*pi/4
-        for t in (() if i == 2 else (-.57,0,.57)):
-            x,z = 2.55*u+t*v,17-2.55*v+t*u
-            d.box((x,2.56,z),(.46,1.29,.19),'bronze',a-pi/2)
-            d.box((x+u*.09,2.6,z-v*.09),(.32,1.04,.08),'glass',a-pi/2)
+        if i != 2:side_windows(d,i)
         d.box((2.8*u,4.68,17-2.8*v),(1.38,.76,.46),'verdigris',a-pi/2)
         d.box((2.8*u,5.07,17-2.8*v),(1.44,.11,.54),'gold',a-pi/2)
     for s in (-1,1):
         for z in (14.94,19.06):
             x = s*2.06
             profile = [(0,.88),(.8,.88),(1.1,.7),(4.1,.61),(4.5,.79),(5.12,.79)]
-            if z < 17:
-                d.w.mesh('Bridge cheek', *turned(x,z,profile,10), 'verdigris', d.root, bevel=.016, tint=(.56,1.34,1.1))
-                studies.finish(d.w.parts[-1], 'navy')
-                for h,r in ((.82,.9),(4.45,.84),(5.08,.83)):
-                    d.w.mesh('Gilt hoop', *turned(x,z,[(h,r),(h+.12,r)],10), 'gold', d.root, bevel=.016)
-                    studies.finish(d.w.parts[-1], 'brass')
-            else:
-                d.turn(x,z,profile,'verdigris',10)
-                for h,r in ((.82,.9),(4.45,.84),(5.08,.83)):
-                    d.drum(x,z,h,h+.12,r,'gold',10)
-            d.turn(x,z,[(5.2,.73),(5.5,.5),(6.48,.08)],'copper',10)
+            d.turn(x,z,profile,'navy',24)
+            for h,r in ((.82,.9),(4.45,.84),(5.08,.83)):
+                d.drum(x,z,h,h+.12,r,'gold',24)
+            d.band((x,.34,z),.893,.168,1,count=24)
+            d.turn(x,z,[(5.2,.73),(5.5,.5),(6.48,.08)],'copper',24)
             d.oval((x,6.48,z),(.13,.17,.13),'gold')
             d.pipe([(x,5.49,z),(x*.48,6.9,(z+17)/2),(0,10.13,17)],.04,'leather',6)
     d.turn(0,17,[(4.3,2.05),(4.78,2.05),(5.3,1.45),(6.3,1.38)],'iron',12)
@@ -324,6 +370,7 @@ def bridge(d):
         d.box((0,-.09,(i-12)*.4),(3.22,.18,.382),'wood')
     for s in (-1,1):
         x = 1.52*s
+        d.strap((x,.105,0),(.18,.023,10),3)
         d.box((x,-.24,0),(.32,.32,10.1),'iron')
         d.box((x,.04,0),(.23,.11,10),'gold')
         for z in (-4.8,0,4.8):
@@ -349,6 +396,10 @@ def hatch(d):
         lid.box(((i-4)*.27,.19,0),(.26,.04,2.41),'wood',bevel=.009)
     for s in (-1,1):
         d.drum(.13,1.32,s*.86-.26,s*.86+.26,.11,'gold',12,'x')
+        d.strap((s*1.378,.088,0),(.181,.021,2.57),3)
+        lid.strap((s*.86,.257,0),(.129,.022,2.45),1)
+        d.drum(.18,1.32,s*.83-.32,s*.83+.32,.128,'steel',16,'x')
+        d.band((s*.83,.18,1.32),.14,.147,0,'x',16)
         lid.box((s*.86,.223,.03),(.14,.052,2.49),'bronze')
         for i in range(9):
             d.drum(s*1.39,(i-4)*.32,.068,.108,.048,'gold',6)
@@ -364,6 +415,8 @@ def hatch(d):
 
 
 def helm(d):
+    d.band((0,.065,0),1.181,.107,1,count=24)
+    d.band((0,.83,0),.364,.102,0,count=20)
     d.turn(0,0,[(0,1.16),(.12,1.16),(.26,.86),(.36,.81)],'verdigris')
     d.studs(0,0,.125,1)
     d.turn(0,0,[(.28,.55),(.7,.34),(1.31,.32),(1.48,.42)],'bronze',10)
@@ -386,6 +439,7 @@ def helm(d):
 
 
 def foundation(d):
+    d.band((0,.084,0),1.777,.106,1,count=8)
     d.turn(0,0,[(0,1.76),(.15,1.76),(.31,1.56)],'iron',8)
     d.drum(0,0,.24,.33,1.61,'bronze',8)
     d.drum(0,0,.32,.39,1.48,'verdigris',12)
@@ -399,7 +453,8 @@ def foundation(d):
 def stack(d,x,z,y,top,r):
     d.bore('Flared smokestack',x,z,[(y,r*1.14),(y+.32,r*1.14),(y+.55,r*.9),
            (top-.58,r*.84),(top-.21,r*1.21),(top,r*1.21)],'iron',
-           [(top-.85,r*.66),(top-.33,r*.66),(top+.07,r*.96)])
+           [(top-.85,r*.66),(top-.33,r*.66),(top+.07,r*.96)],n=28)
+    d.band((x,top-.147,z),r*1.219,.114,1,count=28)
     d.drum(x,z,top-.844,top-.81,r*.66,'obsidian')
     d.ring((x,top-.055,z),r*1.19,.058)
     d.drum(x,z,y+.25,y+.34,r*1.2,'gold')
@@ -410,9 +465,13 @@ def stack(d,x,z,y,top,r):
 
 
 def gauge(d,x,y,z,r):
-    d.drum(x,y,z-.19,z,r,'bronze',16,'z')
-    d.drum(x,y,z,z+.024,r*.84,'ivory',16,'z')
-    d.ring((x,y,z+.022),r*.9,.028,'gold',(0,0,1),16)
+    d.drum(x,y,z-.19,z,r,'bronze',28,'z')
+    d.drum(x,y,z,z+.024,r*.84,'ivory',28,'z')
+    d.ring((x,y,z+.022),r*.9,.028,'gold',(0,0,1),32)
+    for i in range(19):
+        a=(i-3)*pi/12
+        d.beam((x+r*.62*cos(a),y+r*.62*sin(a),z+.028),
+               (x+r*.79*cos(a),y+r*.79*sin(a),z+.028),.011,'red' if i<3 else 'iron')
     for u,v in circle(12)[:7]:
         d.drum(x+r*.65*u,y+r*.65*v,z+.02,z+.047,.024,'iron',6,'z',.004)
     d.beam((x-r*.12,y-r*.16,z+.05),(x+r*.38,y+r*.55,z+.05),.04,'red')
@@ -420,11 +479,21 @@ def gauge(d,x,y,z,r):
 
 def furnace(d,forge):
     furnace = d.w.mesh('Firebox',*turned(0,0,[(.36,1.28),(.61,1.38),(1.77,1.38),
-                        (2.22,1.23),(2.59,.89 if forge else 1.1)],20),
+                        (2.22,1.23),(2.59,.89 if forge else 1.1)],36),
                        'slate' if forge else 'copper',d.root,bevel=.025)
-    d.w.cut(furnace,*turned(0,1.23,[(.84,.517),(1.64,.517)],16,'z'))
-    d.drum(0,1.23,.85,.91,.51,'ember' if forge else 'obsidian',16,'z')
-    d.ring((0,1.23,1.32),.523,.078,'gold',(0,0,1))
+    d.w.cut(furnace,*turned(0,1.23,[(.84,.517),(1.64,.517)],28,'z'))
+    d.band((0,.67,0),1.398,.139,1,count=36)
+    d.band((0,1.774,0),1.397,.075,2,count=36)
+    d.band((0,1.88,0),1.447,.1,0,count=36)
+    for i,(u,v) in enumerate(circle(12)):
+        if v < -.8:continue
+        d.strap((1.385*u,1.238,-1.385*v),(.034,.978,.107),1,i*tau/12)
+    # Set the heat behind the iron grate, hotter near the foot of the firebox.
+    d.add(turned(0,1.23,[(.85,.51),(.91,.51)],28,'z'),'ember',.009,
+          (1,.49,.19) if forge else (.28,.067,.015))
+    for i in range(5):
+        d.box(((i-2)*.144,1.018+.024*(i%2),.949),(.132,.091,.065),'ember',.09*(i-2),.009)
+    d.ring((0,1.23,1.32),.523,.078,'gold',(0,0,1),32)
     d.studs(0,1.23,1.381,.523,10,.043,'z')
     for i in range(-2,3):
         h = (.51**2-(i*.17)**2)**.5
@@ -437,7 +506,8 @@ def furnace(d,forge):
                 (s*1.56,2.16,-.83),(s*1.23,2.57,-.69),(s*.44,2.57,-.34)],.126)
         for h in (.91,1.93):
             d.drum(s*1.56,-.83,h,h+.136,.189,'gold',10)
-        d.turn(s*1.21,.72,[(.42,.18),(.64,.314),(1.57,.314),(1.84,.19)],'bronze',10)
+        d.turn(s*1.21,.72,[(.42,.18),(.64,.314),(1.57,.314),(1.84,.19)],'bronze',22)
+        d.band((s*1.21,1.385,.72),.325,.094,0,count=22)
         d.pipe([(s*1.21,1.78,.72),(s*1.21,2.29,.72),(s*.83,2.64,.63),
                 (s*.52,2.64,.36)],.078,'gold')
     if forge:
@@ -468,7 +538,9 @@ def artillery(d,aa):
     key = 'flak' if aa else 'turret'
     yaw = Foundry(w,w.group(key+'_base',(0,.87,0),d.root))
     gun = Foundry(w,w.group(key+'_barrel',(0,1.79,0),yaw.root))
-    d.turn(0,0,[(.38,1.26),(.57,1.26),(.75,1.05),(.84,1.05)],'iron',20)
+    d.turn(0,0,[(.38,1.26),(.57,1.26),(.75,1.05),(.84,1.05)],'iron',32)
+    d.band((0,.469,0),1.278,.097,1)
+    yaw.band((0,.904,0),1.177,.084,0)
     d.ring((0,.76,0),1.062,.051)
     for i,(u,v) in enumerate(circle(24)):
         d.box((1.236*u,.56,-1.236*v),(.16,.16,.099),'bronze',i*tau/24)
@@ -478,8 +550,8 @@ def artillery(d,aa):
         x = side*.833
         yaw.add(loft([[(x+a,y,z) for a,z in ((-r,b),(r,b),(r,-b),(-r,-b))]
                       for y,r,b in ((.94,.18,.68),(1.18,.17,.57),(1.88,.122,.304))]),'navy')
-        yaw.drum(1.79,0,x-.19,x+.19,.38,'bronze',14,'x')
-        yaw.drum(1.79,0,x-.23,x+.23,.24,'gold',10,'x')
+        yaw.drum(1.79,0,x-.19,x+.19,.38,'bronze',24,'x')
+        yaw.drum(1.79,0,x-.23,x+.23,.24,'gold',20,'x')
         yaw.drum(1.79,0,x-.26,x+.26,.131,'iron',6,'x')
         yaw.pipe([(x,1.16,.35),(x,1.35,.69),(x,1.79,.79),(x,1.88,.26)],.067)
         if aa:
@@ -487,7 +559,9 @@ def artillery(d,aa):
             for j in range(5):
                 yaw.turn(side*1.14,j*.147-.14,[(1.84,.062),(2.13,.062),(2.29,.017)],'gold',8)
     gun.drum(1.79,0,-.86,.86,.181,'iron',12,'x')
-    gun.turn(0,1.79,[(-.43,.476),(-.29,.64),(.48,.64),(.73,.48)],'verdigris',12,'z')
+    gun.turn(0,1.79,[(-.43,.476),(-.29,.64),(.48,.64),(.73,.48)],'navy',28,'z')
+    gun.band((0,1.79,.378),.657,.142,1,'z',28)
+    gun.band((0,1.79,-.206),.654,.097,0,'z',28)
     gun.drum(0,1.79,.69,.82,.5,'bronze',12,'z')
     gun.drum(0,1.79,.81,.91,.337,'iron',8,'z')
     gun.studs(0,1.79,.82,.413,10,.043,'z')
@@ -498,7 +572,8 @@ def artillery(d,aa):
         for x in (-.283,.283):
             gun.bore('Autocannon',x,1.79,[(-1.96,.201),(-1.75,.201),(-1.66,.136),
                      (-1.04,.136),(-.88,.229),(-.21,.229)],'steel',
-                     [(-2.04,.098),(-1.43,.098)],'z',12)
+                     [(-2.04,.098),(-1.43,.098)],'z',20)
+            gun.band((x,1.79,-.438),.236,.119,1,'z',20)
             for j in range(4):
                 z = -1.09+j*.149
                 gun.drum(x,1.79,z,z+.067,.255,'iron',12,'z')
@@ -509,8 +584,11 @@ def artillery(d,aa):
     else:
         gun.bore('Bombard',0,1.79,[(-2,.454),(-1.74,.454),(-1.64,.369),
                  (-1.23,.368),(-.72,.49),(-.31,.53)],'iron',
-                 [(-2.12,.332),(-1.86,.269),(-.77,.269)],'z',20)
-        gun.drum(0,1.79,-.83,-.79,.274,'obsidian',16,'z')
+                 [(-2.12,.332),(-1.86,.269),(-.77,.269)],'z',32)
+        gun.band((0,1.79,-1.828),.467,.114,0,'z')
+        gun.band((0,1.79,-1.424),.376,.156,1,'z')
+        gun.drum(0,1.79,-.83,-.79,.274,'obsidian',24,'z')
+        gun.ring((0,1.79,-2),.412,.014,'bronze',(0,0,1),32)
         for z,r in ((-1.927,.455),(-1.694,.403),(-1.15,.398),(-.65,.512),(-.422,.54)):
             gun.ring((0,1.79,z),r,.041,'gold',(0,0,1),20)
         for u,v in circle(8):
@@ -522,7 +600,10 @@ def artillery(d,aa):
 
 
 def turbine(d):
-    d.turn(0,0,[(.36,.94),(.84,.91),(1.18,.61),(3.49,.328)],'navy',12)
+    d.turn(0,0,[(.36,.94),(.84,.91),(1.18,.61),(3.49,.328)],'navy',24)
+    for height,radius,width,lane in ((.59,.945,.171,1),(1.17,.628,.066,2),
+                                     (1.81,.557,.14,0),(2.43,.483,.138,1)):
+        d.band((0,height,0),radius,width,lane,count=24)
     for h,r in ((.83,.94),(1.34,.604),(2.7,.466)):
         d.drum(0,0,h,h+.14,r,'gold',12)
     for s in (-1,1):
@@ -565,10 +646,13 @@ def watch(d):
         d.drum(.61+i*.326,1.29,-.38,.38,.046,'steel',6,'x')
     for h,r in ((.68,1.38),(2.68,1.13),(4.66,.86)):
         for s in (-1,1):
+            d.strap((0,h,s*(r+.084)),(2*r,.115,.02),1)
+            d.strap((s*(r+.084),h,0),(.02,.115,2*r),1)
             d.box((0,h,s*r),(2*r,.14,.16),'verdigris')
             d.box((s*r,h,0),(.16,.14,2*r),'verdigris')
     d.turn(0,0,[(4.85,.87),(5.29,1.93),(5.56,1.93)],'navy',12)
     d.drum(0,0,5.51,5.64,1.965,'gold',12)
+    d.band((0,5.397,0),1.947,.18,1,count=12)
     for i,(u,v) in enumerate(circle(12)):
         d.box((u*1.77,5.99,-v*1.77),(.216,.79,.764),'verdigris',i*tau/12)
     d.ring((0,6.41,0),1.79,.077)
@@ -580,11 +664,12 @@ def watch(d):
 
 def hook(d):
     for s in (-1,1):
+        d.band((s*.81,1.33,.64),.784,.113,1,'x',24)
         d.beam((s*1.24,.38,.86),(s*.32,5.7,.57),.296,'verdigris')
         d.beam((s*1.24,.38,-.86),(s*.32,4.55,.64),.19,'iron')
         d.beam((s*.32,4.53,.64),(s*.32,5.82,-1.39),.163,'gold')
         d.beam((s*.32,5.44,.59),(s*.32,5.82,-1.39),.197,'iron')
-        d.drum(1.33,.64,s*.81-.07,s*.81+.07,.77,'bronze',16,'x')
+        d.drum(1.33,.64,s*.81-.07,s*.81+.07,.77,'bronze',24,'x')
         d.drum(1.33,.64,s*.81-.18,s*.81+.18,.264,'gold',10,'x')
         d.pipe([(s*.69,1.42,1.11),(s*.31,6.65,.76),(s*.25,6.06,-1.38)],.05,'leather')
     d.drum(1.33,.64,-.79,.79,.476,'iron',16,'x')
@@ -595,15 +680,21 @@ def hook(d):
     d.drum(5.82,-1.34,-.38,.38,.31,'bronze',14,'x')
     d.pipe([(0,5.82,-1.53),(0,3.46,-1.53)],.071,'leather')
     d.turn(0,-1.53,[(3.24,.11),(3.42,.31),(3.85,.31),(4.08,.106)],'red',8)
-    d.pipe([(0,3.41,-1.53),(0,3,-1.53),(-.293,2.79,-1.53),(-.32,2.44,-1.53),
-            (0,2.19,-1.53),(.317,2.27,-1.53),(.52,2.73,-1.53)],
-           [.1,.119,.156,.174,.15,.131,.027],'gold',10)
+    # Round the forged elbow without shortening the hook's point or shank.
+    hook = np.array([(0,3.41,.1),(0,3,.119),(-.293,2.79,.156),(-.32,2.44,.174),
+                     (0,2.19,.15),(.317,2.27,.131),(.52,2.73,.027)])
+    for _ in range(2):
+        a,b = hook[:-1],hook[1:]
+        hook = np.vstack([a[0],np.stack((.75*a+.25*b,.25*a+.75*b),axis=1).reshape(-1,3),b[-1]])
+    d.pipe([(x,y,-1.53) for x,y,_ in hook], hook[:,2].tolist(), 'gold', 14)
 
 
 def wall(d):
     d.turn(0,0,[(.37,1.36),(.86,1.53),(2.68,1.322),(2.91,1.56)],'navy',8)
     for i,(u,v) in enumerate(circle(8)):
         a = i*pi/4
+        d.strap((1.548*u,1.43,-1.548*v),(.038,1.33,.18),1,a)
+        d.strap((1.565*u,3.15,-1.565*v),(.03,.104,.729),0,a)
         for r,y,size,mat in ((1.38,1.39,(.19,1.82,.987),'verdigris'),
                              (1.49,1.46,(.093,1.44,.71),'iron'),
                              (1.32,3.15,(.46,.702,.766),'verdigris'),
@@ -631,10 +722,7 @@ def build(w):
     for name,make in [('turbine',turbine),('watch',watch),('hook',hook),('wall',wall),
                       ('boiler',lambda d: furnace(d,False)),('forge',lambda d: furnace(d,True)),
                       ('cannon',lambda d: artillery(d,False)),('flak',lambda d: artillery(d,True))]:
-        start = len(w.parts)
         d = Foundry(w,w.group(name))
         foundation(d)
         make(d)
         d.pour()
-        if name == 'turbine':
-            studies.turbine(d, w.parts[start:])

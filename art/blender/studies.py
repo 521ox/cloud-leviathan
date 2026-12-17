@@ -1,4 +1,4 @@
-"""The Sunward deck samples. Metres in bind space, with separate trim lanes."""
+"""Sunward fleet finishes. Metres in bind space, with separate trim lanes."""
 from math import cos, sin, tau
 import numpy as np
 
@@ -16,7 +16,7 @@ def finish(part, surface, trim=()):
 
 def board(d, x, a, b, tint):
     d.w.box('Quarterdeck oak', (x,-.1,(a+b)/2), (.486,.2,b-a-.021), 'wood', d.root,
-            bevel=.016, tint=tint, density=.55)
+            bevel=.016, tint=tint, density=.4)
     finish(d.w.parts[-1], 'oak')
 
 
@@ -94,21 +94,39 @@ def wheelhouse(d):
     box('Weld bead',(0,1.08,14.242),(2.17,.056,.03),'trim',.005,lane=2)
 
 
-def turbine(d, parts):
+FINISHES = {
+    'iron': ('cast',(1,1,1)), 'steel': ('cast',(1.35,1.51,1.72)),
+    'obsidian': ('cast',(.19,.16,.17)), 'slate': ('cast',(.68,.79,.96)),
+    'rock': ('cast',(.75,.64,.52)), 'leather': ('cast',(1.56,.68,.37)),
+    'bronze': ('brass',(.82,.63,.47)), 'gold': ('brass',(1,1,1)),
+    'copper': ('brass',(1,.52,.32)), 'navy': ('navy',(1,1,1)),
+    'verdigris': ('navy',(.66,1.74,1.18)), 'wood': ('oak',(1,1,1)),
+    'turquoise': ('lacquer',(.018,.49,.48)), 'jade': ('lacquer',(.015,.28,.23)),
+    'ivory': ('lacquer',(.97,.8,.57)), 'red': ('lacquer',(.78,.031,.014)),
+    'glass': ('pane',(1,1,1)), 'ember': ('lamp',(1,.49,.19)),
+}
+
+
+def dress(parts):
+    # Preserve per-piece tints when batching several finishes on a single pivot.
     for part in parts:
-        key = part.finish
-        layer = {'iron':'cast','steel':'cast','gold':'brass','bronze':'brass','copper':'brass',
-                 'verdigris':'navy','red':'enamel','ivory':'enamel'}.get(key,key)
-        if key == 'red': part.tint = (1,.037,.026)
-        if key == 'copper': part.tint = (1,.65,.47)
-        if key == 'verdigris': part.tint = (.65,1,.86)
+        if part.surface: continue
+        layer, tint = FINISHES[part.finish]
+        pivot = part.parent.name
+        if pivot.startswith('flag_'):
+            layer = 'standard' if pivot.startswith('flag_house') else 'pennant'
+            tint = {'navy':(.024,.069,.13),'red':(.64,.028,.016),
+                    'gold':(.97,.54,.12),'ivory':(.94,.82,.57)}[part.finish]
+        elif pivot == 'rotor' and part.finish in ('red','ivory'):
+            layer = 'enamel'
+            tint = (1,.037,.026) if part.finish == 'red' else (1,1,1)
+            part.density = 3.5
+        elif part.atlas == 'crystal':
+            layer, tint = 'jewel', (.08,.92,1) if pivot == 'grapple' else (1,.55,.16)
+        elif pivot == 'turbine' and part.finish == 'verdigris':
+            tint = (.65,1,.86)
+        part.tint = tuple(a*b for a,b in zip(part.tint,tint))
         finish(part, layer)
-    # Bands use arc length in U; their V ranges stay inside one trim lane.
-    for height,radius,width,lane in ((.59,.935,.171,1),(1.17,.625,.066,2),
-                                     (1.81,.557,.14,0),(2.43,.483,.138,1)):
-        d.drum(0,0,height-width/2,height+width/2,radius,'bronze',24,bevel=.008)
-        d.pour()
-        finish(d.w.parts[-1], 'trim', (lane, height, radius, width))
 
 
 def coordinates(part, face):
@@ -126,13 +144,18 @@ def coordinates(part, face):
         chord = (z*np.cos(a)-x*np.sin(a))/np.interp(r,stations,widths)
         return np.column_stack((.5+chord*.425,.955-(r-.31)*.55))
     if part.trim:
-        lane = part.trim[0]
-        if len(part.trim) == 4:
-            _,height,radius,width = part.trim
-            u = np.unwrap(np.arctan2(y,x))/tau*round(tau*radius/2)
-            v = (z-height)/width
+        lane,center,*layout = part.trim
+        # Convert the local mesh back to the author's Y-up prefab coordinates.
+        p = (face+np.asarray(part.parent.pos))[:,[0,2,1]] * (1,1,-1) - center
+        if len(layout) == 3:
+            radius,width,axis = layout
+            u = np.unwrap(np.arctan2(p[:,(axis+1)%3],p[:,(axis+2)%3]))/tau*max(1,round(tau*radius/2))
+            v = p[:,axis]/width
+        elif len(layout) == 2:
+            along,across = layout
+            u,v = p@along/2,p@across
         else:
-            _,center,size = part.trim
+            size = layout[0]
             if size[0] < size[1]: u,v = z/2,(x-center[0])/size[0]
             elif size[2] > size[1]: u,v = x/2,(y+center[2])/size[2]
             else: u,v = x/2,(z-center[1])/size[1]
@@ -140,7 +163,11 @@ def coordinates(part, face):
     axis = np.argmax(np.abs(np.cross(face[1]-face[0],face[2]-face[0])))
     if part.surface == 'oak':
         # Phase the boards by course; keep long fibres parallel to the bow.
-        course = np.floor(x.mean()*2)
+        if part.parent.name == 'bridge':
+            return np.column_stack((y/2,x/6+np.floor(y.mean()/.4+.5)*.381966))
+        if part.parent.name in ('watch','wheel'):
+            return np.column_stack((x/2+y/2,z/6))
+        course = np.floor(x.mean()*2) + (part.tint[1]-.9)*3
         u,v = ((z,y),(x,z),(x,y))[axis]
         return np.column_stack((u/2+course*.381966,v/6+course*.618034))
     u,v = ((y,z),(x,z),(x,y))[axis]

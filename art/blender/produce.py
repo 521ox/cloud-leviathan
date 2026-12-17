@@ -255,7 +255,7 @@ def separate_projection(mesh):
 
 def bake(name,receiver):
     extent={'leaf':512,'filament':512,'crystal':512,'Tidefire':512,'pericardium':512,
-            'hide_ventricle':1024,'ichor':1024,'gardens':1536,'joinery':1024}
+            'hide_ventricle':1024,'ichor':1024,'gardens':1536}
     width=args.size*2 if name=='bulkhead' else min(args.size,extent.get(name,args.size))
     trees=receiver.active_material.node_tree
     node=trees.nodes.new('ShaderNodeTexImage')
@@ -371,9 +371,10 @@ else:
     workshop=Workshop(domain)
     design.build(workshop)
     if domain=='fortress':
-        import grapple, salvage
+        import grapple, salvage, studies
         grapple.build(workshop)
         salvage.build(workshop)
+        studies.dress(workshop.parts)
     say('pieces',len(workshop.parts),'pivots',len(workshop.pivots),'Boolean cuts',workshop.cuts)
     prepare_workshop(workshop)
 say('source meshes complete')

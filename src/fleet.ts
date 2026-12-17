@@ -1,7 +1,6 @@
 import * as T from 'three/webgpu'
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js'
 import { clone } from 'three/addons/utils/SkeletonUtils.js'
-import { positionLocal, uniform, vec3 } from 'three/tsl'
 import { angleDelta, homeId, socket } from './space.ts'
 import { flightSeconds, type Salvo, type Defense } from './data/weapons.ts'
 import { weapon } from './data/modules.ts'
@@ -9,39 +8,32 @@ import { sentry } from './data/raid.ts'
 import type { GameView, VesselView, Tier } from './sim/view.ts'
 import { Mist } from './fleet/mist.ts'
 import { Wisps } from './fleet/wisps.ts'
-import type { DeckLibrary } from './fleet/deck.ts'
+import { banners, pennants, type DeckLibrary } from './fleet/deck.ts'
 export { Effects } from './fleet/effects.ts'
 
 const { sin, cos, abs } = Math
 const raider:Record<string,[number,number,number]> = {
-  leviathan:[2.35,.32,.21], harness:[1.17,.47,.36], fortress:[1,.59,.45],
-  deckwork:[.85,.62,.58], Tidefire:[1,.14,.04], crystal:[1,.14,.04],
+  leviathan:[2.35,.32,.21], harness:[1.17,.47,.36], Tidefire:[1,.14,.04],
   study_navy:[1,.59,.45], study_oak:[.85,.62,.58], study_enamel:[1,.59,.45],
+  study_standard:[1,.46,.32], study_pennant:[1,.46,.32], study_cast:[1,.78,.7],
 }
 
-// Share two wind graphs across the entire fleet. Per-object uniforms decode
-// Meshopt's normalized leaf TRS without building a shader for each flag.
-function windGraph(hanging:boolean){
-  const phase=uniform(0).onObjectUpdate(({object})=>{
-    const p=object!.parent!.position
-    return p.z*.39+p.y*1.3+p.x
-  })
-  const flow=uniform(new T.Vector2()).onObjectUpdate(({object})=>object!.userData.wind)
-  const scale=uniform(new T.Vector3()).onObjectUpdate(({object})=>object!.scale)
-  const offset=uniform(new T.Vector3()).onObjectUpdate(({object})=>object!.position)
-  const p=positionLocal.mul(scale).add(offset)
-  const wind=flow.x.mul(4.4).add(phase).add(flow.x.mul(2).add(phase).sin().mul(.42))
-  const gust=phase.add(flow.x).cos().mul(.2).add(.8).add(flow.y.mul(.026))
-  const d=hanging?p.y.negate():p.x
-  const a=wind.sub(d.mul(2.8)).add(hanging?p.x.mul(.75):p.y.mul(.38))
-  const lift=d.mul(gust).mul(hanging?.095:.16)
-  const wave=vec3(hanging?a.mul(.5).sin().mul(.42):0,a.cos().mul(.39),a.sin().add(a.mul(2.1).sin().mul(.24)))
-  return positionLocal.add(wave.mul(lift).div(scale))
-}
-const banners=windGraph(true),pennants=windGraph(false)
+// The shell or backing casts the silhouette. Don't resubmit thin overlays
+// and enclosed fittings to every shadow cascade for every mounted part.
+const inlays=new Set(['study_pane','study_trim','study_lamp','study_cabin','study_jewel'])
 
-function cloth(mesh:T.Mesh, flag:T.Object3D, paint:T.MeshStandardMaterial, weather:T.Vector2, previous?:T.MeshStandardNodeMaterial) {
+function shadow(mesh:T.Mesh<T.BufferGeometry,T.Material>, enabled:boolean) {
+  mesh.receiveShadow=enabled
+  mesh.castShadow=enabled&&!inlays.has(mesh.material.name)
+}
+
+function cloth(mesh:T.Mesh, flag:T.Object3D, paint:Paint, weather:T.Vector2, previous?:T.MeshStandardNodeMaterial) {
   mesh.userData.wind=weather
+  if(paint instanceof T.MeshStandardNodeMaterial){
+    if(previous?.colorNode===paint.colorNode)return previous
+    previous?.dispose()
+    return paint.clone()
+  }
   if(previous) {
     // Wind uniforms refer to this leaf's live TRS. Rebinding only the KTX2
     // samplers avoids recompiling each flag's wind and shadow programs on zoom.
@@ -171,7 +163,7 @@ export class ShipView {
     if(shadows!==this.shadows) {
       this.shadows=shadows
       this.root.traverse(o=>{
-        if(o instanceof T.Mesh&&o!==this.smoke.mesh&&o!==this.wisps?.mesh)o.castShadow=o.receiveShadow=shadows
+        if(o instanceof T.Mesh&&o!==this.smoke.mesh&&o!==this.wisps?.mesh)shadow(o,shadows)
       })
     }
     if(this.creature!==creature.scene) {
@@ -205,18 +197,14 @@ export class ShipView {
         o.geometry=next.geometry; o.material=next.material
         o.position.copy(next.position); o.quaternion.copy(next.quaternion); o.scale.copy(next.scale)
       }
-      o.castShadow=o.receiveShadow=this.shadows
       const m:Paint=this.library?.paints.get(o.material.name)??o.material
       o.material=m
-      if(m.name==='study_pane')o.castShadow=false
-      if(m.name==='deckwork'&&m.map){
-        for(const tex of [m.map,m.normalMap,m.roughnessMap])if(tex)tex.anisotropy=4
-      }
+      shadow(o,this.shadows)
       if(this.enemy&&raider[m.name]) {
         let paint=palette.get(m)
         if(!paint) {
           paint=m.clone(); paint.color.setRGB(...raider[m.name])
-          if(m.name==='Tidefire'||m.name==='crystal')paint.emissive.setRGB(2.7,.12,.01)
+          if(m.name==='Tidefire')paint.emissive.setRGB(2.7,.12,.01)
           palette.set(m,paint)
         }
         o.material=paint

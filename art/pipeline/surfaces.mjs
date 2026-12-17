@@ -97,7 +97,7 @@ export async function bindBakes(doc, rawDir, lod, starfall, ship) {
           else if (accent) limit = slot === 'albedo' ? 256 : 128
           else if (slot !== 'albedo') limit = 192
         }
-        if (study) limit = [slot === 'normal' ? 1024 : 512, slot === 'albedo' ? 256 : 128, 64][lod]
+        if (study) limit = [slot === 'albedo' ? 1024 : 2048, slot === 'albedo' ? 512 : 192, 96][lod]
         // At 1K, ETC1S encoded a white block at the lip after Lanczos
         // downsampling. Mitchell keeps the lip colour on this albedo.
         const portrait = name === 'captain' && lod === 1 && slot === 'albedo'
@@ -116,6 +116,7 @@ export async function bindBakes(doc, rawDir, lod, starfall, ship) {
       if (name === 'leaf' || name === 'cloth') material.setDoubleSided(true)
       if (name === 'study_pane') material.setAlphaMode('BLEND').setBaseColorFactor([1, .98, .92, .2])
       if (name === 'study_lamp') material.setEmissiveFactor([1, .48, .16])
+      if (name === 'study_jewel') material.setEmissiveFactor([.035, .78, .92])
       if (glow.has(name)) material.setEmissiveFactor(glow.get(name))
       if (name === 'pericardium') material.setAlphaMode('BLEND').setBaseColorFactor([1, .32, .36, .32]).setDoubleSided(true)
       for (const info of listTextureInfoByMaterial(material)) {
